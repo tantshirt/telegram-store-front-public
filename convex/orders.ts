@@ -78,11 +78,29 @@ export const get = query({
       }),
     );
 
+    // On-chain payment instructions for the awaiting-payment screen (TON physical rail).
+    let tonPayment = null;
+    if (
+      order.paymentMemo &&
+      order.tonAmountNano &&
+      (order.status === "pending_payment" || order.status === "underpaid")
+    ) {
+      const shop = await ctx.db.get(order.shopId);
+      tonPayment = {
+        address: shop?.tonWallet ?? null,
+        amountNano: order.tonAmountNano,
+        comment: order.paymentMemo,
+        expiresAt: order.paymentExpiresAt ?? null,
+        amountPaidNano: order.amountPaidNano ?? "0",
+      };
+    }
+
     return {
       _id: order._id,
       status: order.status,
       orderNumber: order.orderNumber ?? null,
       grant: grant ? { assetRef: grant.assetRef, status: grant.status } : null,
+      tonPayment,
       lines,
       total: order.total,
       currency: order.currency,

@@ -58,7 +58,22 @@ const SEA: ProviderPack = {
   }),
 };
 
-const PACKS: Record<string, ProviderPack> = { generic: GENERIC, sea: SEA };
+// On-chain TON rail: prices + delivery in native TON, no tax line. A flat 0.5 TON
+// delivery fee keeps the demo concrete; per-zone rules can read the address later.
+const TON: ProviderPack = {
+  id: "ton",
+  currency: "TON",
+  deliveryFee: () => 0.5,
+  taxLine: () => null,
+  courierPresets: {
+    dhl: "https://www.dhl.com/track?tracking-id=",
+    ups: "https://www.ups.com/track?tracknum=",
+    fedex: "https://www.fedex.com/fedextrack/?trknbr=",
+  },
+  validateAddress: (a) => ({ ok: hasLine1(a), reason: "A shipping address is required." }),
+};
+
+const PACKS: Record<string, ProviderPack> = { generic: GENERIC, sea: SEA, ton: TON };
 
 export function getPack(id: string): ProviderPack {
   return PACKS[id] ?? GENERIC;

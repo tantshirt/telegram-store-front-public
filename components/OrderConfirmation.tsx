@@ -1,13 +1,23 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import Link from "next/link";
+import { useTonConnectUI } from "@tonconnect/ui-react";
+import { beginCell } from "@ton/core";
 import { formatPrice } from "./ProductCard";
 import { orderStatusMeta } from "@/lib/orderStatus";
 import { track } from "@/lib/analytics";
+
+type TonPayment = {
+  address: string | null;
+  amountNano: string;
+  comment: string;
+  expiresAt: number | null;
+  amountPaidNano: string;
+};
 
 /**
  * Order confirmation / proof (pages 1.4 / 2.4). Reactive: shows "Confirming…" while
@@ -32,6 +42,11 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
   }
   if (order === null) {
     return <Centered>We couldn&rsquo;t find that order.</Centered>;
+  }
+
+  // On-chain (TON) awaiting payment — first-class trust screen with live confirmation.
+  if (order.tonPayment) {
+    return <TonAwaiting payment={order.tonPayment} status={order.status} />;
   }
 
   if (order.status === "pending_payment") {
@@ -266,6 +281,148 @@ function Tracking({ shipment }: { shipment: ShipmentView }) {
       )}
     </div>
   );
+}
+
+/**
+ * Awaiting on-chain TON payment — the scariest moment in crypto commerce made calm:
+ * exact amount, the destination, an un-editable memo, a one-tap wallet pay button +
+ * copyable fallback, a live status meter and an expiry countdown. The page is reactive,
+ * so the moment the watcher confirms the tx, this flips to the paid screen automatically.
+ */
+function TonAwaiting({ payment, status }: { payment: TonPayment; status: string }) {
+  const [tonConnectUI] = useTonConnectUI();
+  const [now, setNow] = useState(Date.now());
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const amount = Number(BigInt(payment.amountNano)) / 1e9;
+  const paid = Number(BigInt(payment.amountPaidNano || "0")) / 1e9;
+  const underpaid = status === "underpaid";
+  const remaining = payment.expiresAt ? Math.max(0, payment.expiresAt - now) : null;
+  const expired = remaining === 0;
+  const deepLink = payment.address
+    ? `ton://transfer/${payment.address}?amount=${payment.amountNano}&text=${encodeURIComponent(payment.comment)}`
+    : "";
+
+  async function pay() {
+    if (!payment.address) return;
+    setBusy(true);
+    try {
+      const payload = beginCell().storeUint(0, 32).storeStringTail(payment.comment).endCell().toBoc().toString("base64");
+      await tonConnectUI.sendTransaction({
+        validUntil: payment.expiresAt ? Math.floor(payment.expiresAt / 1000) : Math.floor(now / 1000) + 600,
+        messages: [{ address: payment.address, amount: payment.amountNano, payload }],
+      });
+    } catch {
+      /* user cancelled — order stays pending, they can retry */
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="pb-[var(--spacing-3xl)] pt-[var(--spacing-md)]">
+      <Link href="/orders" className="flex items-center gap-1 text-[length:var(--text-sm)] font-semibold text-[color:var(--muted)] active:text-[color:var(--ink)]">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+          <path d="M15 18l-6-6 6-6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        My orders
+      </Link>
+
+      <div className="mt-[var(--spacing-lg)] text-center">
+        <div className="text-[length:var(--text-sm)] font-semibold uppercase tracking-wide text-[color:var(--faint)]">
+          {underpaid ? "Payment incomplete" : "Awaiting payment"}
+        </div>
+        <div className="tnum mt-[var(--spacing-2xs)] text-[length:var(--text-3xl)] font-extrabold tracking-[-0.02em]">
+          {amount} TON
+        </div>
+        {underpaid && (
+          <div className="mt-1 text-[length:var(--text-sm)] text-[color:var(--warning)]">
+            Received {paid} TON — send {Math.max(0, amount - paid)} TON more (same memo).
+          </div>
+        )}
+        {remaining !== null && !underpaid && (
+          <div className="tnum mt-1 text-[length:var(--text-sm)] text-[color:var(--muted)]">
+            {expired ? "Window expired — start a new order." : `Expires in ${fmtCountdown(remaining)}`}
+          </div>
+        )}
+      </div>
+
+      {/* Live status meter */}
+      <div className="mt-[var(--spacing-lg)] flex items-center justify-center gap-[var(--spacing-xs)]">
+        {["Awaiting", "Detected", "Paid"].map((label, i) => {
+          const reached = (paid > 0 && i <= 1) || (i === 0);
+          return (
+            <div key={label} className="flex items-center gap-[var(--spacing-xs)]">
+              <span
+                className="grid h-6 w-6 place-items-center rounded-[var(--radius-full)] text-[length:var(--text-2xs)] font-bold"
+                style={{ background: reached ? "var(--accent)" : "var(--surface-2)", color: reached ? "var(--accent-ink)" : "var(--faint)" }}
+              >
+                {i + 1}
+              </span>
+              <span className="text-[length:var(--text-xs)] font-semibold" style={{ color: reached ? "var(--ink)" : "var(--faint)" }}>{label}</span>
+              {i < 2 && <span className="h-px w-4 bg-[color:var(--border)]" />}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="card mt-[var(--spacing-lg)] space-y-[var(--spacing-sm)] p-[var(--spacing-md)]">
+        <Detail label="Send to" value={truncate(payment.address ?? "—")} />
+        <Detail label="Amount" value={`${amount} TON`} />
+        <div>
+          <div className="text-[length:var(--text-xs)] font-semibold uppercase tracking-wide text-[color:var(--faint)]">Memo — do not edit</div>
+          <div className="tnum mt-0.5 break-all text-[length:var(--text-sm)] text-[color:var(--ink)]">{payment.comment}</div>
+        </div>
+      </div>
+
+      <button onClick={pay} disabled={busy || expired} className="btn-primary mt-[var(--spacing-md)] h-12 w-full text-[length:var(--text-md)]">
+        {busy ? "Confirm in wallet…" : "Pay with wallet"}
+      </button>
+
+      {deepLink && (
+        <button
+          onClick={() => {
+            navigator.clipboard?.writeText(deepLink);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+          className="btn-ghost mt-[var(--spacing-xs)] h-11 w-full text-[length:var(--text-sm)]"
+        >
+          {copied ? "Link copied ✓" : "Copy payment link"}
+        </button>
+      )}
+
+      <p className="mt-[var(--spacing-md)] text-center text-[length:var(--text-xs)] text-[color:var(--muted)]">
+        Already paid? It confirms automatically — keep this open.{" "}
+        <a href="https://t.me" target="_blank" rel="noreferrer" className="font-semibold underline">Stuck? Get help</a>
+      </p>
+    </section>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-[var(--spacing-sm)]">
+      <span className="text-[length:var(--text-xs)] font-semibold uppercase tracking-wide text-[color:var(--faint)]">{label}</span>
+      <span className="tnum text-[length:var(--text-sm)] font-semibold text-[color:var(--ink)]">{value}</span>
+    </div>
+  );
+}
+
+function truncate(addr: string): string {
+  return addr.length > 12 ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : addr;
+}
+
+function fmtCountdown(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, "0")}`;
 }
 
 function OrderThumb({ url, alt }: { url: string | null; alt: string }) {

@@ -1,7 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAction, useQuery } from "convex/react";
+import { TonConnectButton, useTonConnectUI } from "@tonconnect/ui-react";
+import { beginCell } from "@ton/core";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useCart } from "@/lib/cart";
@@ -9,17 +12,23 @@ import { getInitDataRaw } from "@/lib/tma";
 import { track } from "@/lib/analytics";
 import { formatPrice } from "./ProductCard";
 
-/** Physical checkout (page 3.2) — address + redirect to Stripe hosted Checkout. */
+/**
+ * Physical checkout (page 3.2) — shipping address + on-chain TON payment.
+ * Creates a memo-bound order, asks the buyer's TON wallet (TON Connect) to send the
+ * EXACT amount with that memo, then routes to the order page where the Convex watcher
+ * confirms payment live. Card details never touch us — funds settle on-chain.
+ */
 export function Checkout() {
   const { items } = useCart();
-  const createCheckout = useAction(api.physical.createPhysicalCheckout);
+  const createTonCheckout = useAction(api.ton.createTonCheckout);
+  const [tonConnectUI] = useTonConnectUI();
+  const router = useRouter();
   const [form, setForm] = useState({ name: "", line1: "", city: "", postcode: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const subtotal = items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
-  const currency = items[0]?.currency ?? "";
-  // Same Provider-Pack math the server charges — shown up front, no surprises at Stripe.
+  const currency = items[0]?.currency ?? "TON";
   const quote = useQuery(api.products.quote, { subtotal });
   const total = quote?.total ?? subtotal;
 
@@ -35,9 +44,10 @@ export function Checkout() {
       return;
     }
     setBusy(true);
-    track("checkout_started", { rail: "card" });
+    track("checkout_started", { rail: "ton" });
     try {
-      const { checkoutUrl } = await createCheckout({
+      // 1) Reserve stock + create the memo-bound on-chain invoice.
+      const { orderId, ton } = await createTonCheckout({
         initDataRaw,
         items: items.map((i) => ({
           productId: i.productId as Id<"products">,
@@ -45,12 +55,20 @@ export function Checkout() {
           quantity: i.quantity,
         })),
         address: form,
-        origin: window.location.origin,
       });
-      // Card data is entered only on Stripe's hosted page — never here.
-      window.location.href = checkoutUrl;
+
+      // 2) Ask the wallet to send the EXACT amount carrying the order memo as a comment.
+      const payload = beginCell().storeUint(0, 32).storeStringTail(ton.comment).endCell().toBoc().toString("base64");
+      await tonConnectUI.sendTransaction({
+        validUntil: ton.validUntil,
+        messages: [{ address: ton.address, amount: ton.amountNano, payload }],
+      });
+
+      // 3) The watcher confirms on-chain; the order page shows live status.
+      router.push(`/order/${orderId}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't start checkout.");
+      // A user-cancelled wallet prompt still leaves a pending order they can pay later.
+      setError(e instanceof Error ? e.message : "Couldn't start the payment.");
       setBusy(false);
     }
   }
@@ -58,7 +76,7 @@ export function Checkout() {
   return (
     <section className="pb-[calc(var(--spacing-3xl)+var(--spacing-2xl))] pt-[var(--spacing-md)]">
       <h1 className="text-[length:var(--text-2xl)] font-extrabold tracking-[-0.02em]">Checkout</h1>
-      <p className="mt-1 text-[length:var(--text-sm)] text-[color:var(--muted)]">Where should we ship it?</p>
+      <p className="mt-1 text-[length:var(--text-sm)] text-[color:var(--muted)]">Ship it, then pay with TON.</p>
 
       <div className="card mt-[var(--spacing-lg)] flex flex-col gap-[var(--spacing-md)] p-[var(--spacing-md)]">
         {(["name", "line1", "city", "postcode"] as const).map((field) => (
@@ -78,30 +96,19 @@ export function Checkout() {
 
       <div className="card mt-[var(--spacing-md)] space-y-[var(--spacing-xs)] p-[var(--spacing-md)]">
         <SummaryRow label="Subtotal" value={formatPrice({ price: subtotal, currency })} />
-        <SummaryRow
-          label="Delivery"
-          value={quote ? formatPrice({ price: quote.deliveryFee, currency }) : "—"}
-          muted={!quote}
-        />
-        {quote?.tax && (
-          <SummaryRow label={quote.tax.label} value={formatPrice({ price: quote.tax.amount, currency })} />
-        )}
+        <SummaryRow label="Delivery" value={quote ? formatPrice({ price: quote.deliveryFee, currency }) : "—"} muted={!quote} />
+        {quote?.tax && <SummaryRow label={quote.tax.label} value={formatPrice({ price: quote.tax.amount, currency })} />}
         <div className="my-[var(--spacing-xs)] h-px bg-[color:var(--border)]" />
         <div className="flex items-center justify-between">
           <span className="text-[length:var(--text-md)] font-bold">Total</span>
-          <span className="tnum text-[length:var(--text-lg)] font-extrabold">
-            {formatPrice({ price: total, currency })}
-          </span>
+          <span className="tnum text-[length:var(--text-lg)] font-extrabold">{formatPrice({ price: total, currency })}</span>
         </div>
       </div>
 
-      <p className="mt-[var(--spacing-md)] flex items-center justify-center gap-1.5 text-center text-[length:var(--text-xs)] text-[color:var(--muted)]">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden>
-          <rect x="5" y="11" width="14" height="9" rx="2" stroke="currentColor" strokeWidth="1.8" />
-          <path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-        </svg>
-        Card details are entered on Stripe&rsquo;s secure page — never here.
-      </p>
+      <div className="mt-[var(--spacing-md)] flex items-center justify-between gap-[var(--spacing-sm)] rounded-[var(--radius-md)] bg-[color:var(--surface-2)] px-[var(--spacing-sm)] py-[var(--spacing-xs)]">
+        <span className="text-[length:var(--text-xs)] text-[color:var(--muted)]">Your wallet</span>
+        <TonConnectButton />
+      </div>
 
       {error && (
         <p role="alert" className="mt-[var(--spacing-md)] rounded-[var(--radius-md)] bg-[color:var(--danger-soft)] px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-sm)] text-[color:var(--danger)]">
@@ -113,16 +120,14 @@ export function Checkout() {
         <div className="mx-auto flex max-w-screen-sm items-center gap-[var(--spacing-md)] px-[var(--spacing-md)] py-[var(--spacing-sm)]">
           <div className="min-w-0">
             <div className="text-[length:var(--text-2xs)] text-[color:var(--faint)]">Total</div>
-            <div className="tnum truncate text-[length:var(--text-md)] font-extrabold">
-              {formatPrice({ price: total, currency })}
-            </div>
+            <div className="tnum truncate text-[length:var(--text-md)] font-extrabold">{formatPrice({ price: total, currency })}</div>
           </div>
           <button
             onClick={pay}
             disabled={busy || !form.name || !form.line1}
             className="btn-primary ml-auto h-12 flex-1 px-[var(--spacing-lg)] text-[length:var(--text-md)]"
           >
-            {busy ? "Redirecting…" : "Pay by card"}
+            {busy ? "Confirm in wallet…" : "Pay with TON"}
           </button>
         </div>
       </div>

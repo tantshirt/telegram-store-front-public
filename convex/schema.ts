@@ -14,7 +14,11 @@ export default defineSchema({
   shops: defineTable({
     name: v.string(),
     currency: v.string(), // from the active Provider Pack
-    providerPack: v.string(), // "generic" | "sea"
+    providerPack: v.string(), // "generic" | "sea" | "ton"
+    // Receiving TON wallet (friendly address) for on-chain physical payments. The
+    // watcher polls this address; buyers send the exact amount + the order's memo here.
+    tonWallet: v.optional(v.string()),
+    lowStockThreshold: v.optional(v.number()), // default low-stock warning level (S3)
   }),
 
   // Buyers — identified by Telegram identity (FR-1).
@@ -119,11 +123,13 @@ export default defineSchema({
     orderNumber: v.optional(v.number()), // assigned on payment (FR-11), gapless per shop
     status: v.union(
       v.literal("pending_payment"),
+      v.literal("underpaid"), // TON: funds arrived but below the invoice total (FR-TON)
       v.literal("paid"),
       v.literal("processing"),
       v.literal("shipped"),
       v.literal("completed"),
       v.literal("cancelled"),
+      v.literal("expired"), // TON: payment window lapsed with no (sufficient) funds
       v.literal("refunded"),
     ),
     // snapshot at creation — not re-read from catalog at fulfillment (FR-7/FR-8)
@@ -142,22 +148,52 @@ export default defineSchema({
     shippingAddress: v.optional(v.any()),
     // Short random nonce bound into the signed Stars invoice payload (FR-8).
     paymentNonce: v.optional(v.string()),
+    // TON on-chain payment binding (physical rail). The buyer must send EXACTLY
+    // `tonAmountNano` nanotons carrying `paymentMemo` as the transfer comment, before
+    // `paymentExpiresAt`. The watcher matches an inbound tx to this order by memo.
+    paymentMemo: v.optional(v.string()),
+    tonAmountNano: v.optional(v.string()), // exact expected amount, nanotons (10^-9 TON)
+    paymentExpiresAt: v.optional(v.number()),
+    amountPaidNano: v.optional(v.string()), // running total received (under/overpayment)
+    payerTonAddress: v.optional(v.string()), // payer's address, for a manual on-chain refund
   })
     .index("by_shop", ["shopId"])
     .index("by_user", ["userId"])
-    .index("by_shop_status", ["shopId", "status"]),
+    .index("by_shop_status", ["shopId", "status"])
+    .index("by_payment_memo", ["paymentMemo"]),
 
   // Money movement, deduplicated by idempotency key `<rail>:<externalId>` (FR-10).
+  // For TON the externalId is the globally-unique transaction hash (account+lt).
   payments: defineTable({
     orderId: v.id("orders"),
-    rail: v.union(v.literal("stars"), v.literal("card")),
-    idempotencyKey: v.string(), // e.g. "stars:<charge_id>"
+    rail: v.union(v.literal("stars"), v.literal("card"), v.literal("ton")),
+    idempotencyKey: v.string(), // e.g. "stars:<charge_id>" | "ton:<tx_hash>"
     amount: v.number(),
     currency: v.string(),
     status: v.union(v.literal("succeeded"), v.literal("refunded")),
   })
     .index("by_order", ["orderId"])
     .index("by_idempotency_key", ["idempotencyKey"]),
+
+  // TON watcher cursor — the last processed (lt, hash) per receiving wallet, so the
+  // poller resumes without reprocessing (docs.ton.org monitoring best practice).
+  tonWatchCursor: defineTable({
+    wallet: v.string(),
+    lastLt: v.string(),
+    lastHash: v.string(),
+  }).index("by_wallet", ["wallet"]),
+
+  // Quarantine: inbound TON with no matching/valid order (wrong/absent memo, or a
+  // late payment to a settled order). Never auto-credited; surfaced to the owner.
+  tonUnmatchedPayments: defineTable({
+    txHash: v.string(),
+    lt: v.string(),
+    fromAddress: v.string(),
+    amountNano: v.string(),
+    comment: v.optional(v.string()),
+    reason: v.string(), // "no_memo" | "no_order" | "order_settled" | "expired"
+    at: v.number(),
+  }).index("by_tx", ["txHash"]),
 
   // Physical fulfillment unit; Order status is DERIVED from this (FR-16).
   shipments: defineTable({

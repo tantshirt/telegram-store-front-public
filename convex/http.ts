@@ -1,14 +1,16 @@
 import { httpRouter } from "convex/server";
 import { tmaAuth } from "./auth";
 import { telegramWebhook } from "./telegramWebhook";
-import { stripeWebhook } from "./stripeWebhook";
 
 /**
  * Convex HTTP routes (served at {CONVEX_SITE_URL}).
  *
- * Slice 1 (auth): POST /tma/auth — validate Telegram initData, mint a session.
- * Slice 1 (A5, next): POST /telegram/webhook — Stars `successful_payment`,
- *   secret-token verified (NFR-10), exactly-once fulfillment (FR-10).
+ * - POST /tma/auth — validate Telegram initData, mint a session.
+ * - POST /telegram/webhook — Stars `successful_payment` (digital rail), secret-token
+ *   verified (NFR-10), exactly-once fulfillment (FR-10).
+ *
+ * Physical payments settle on-chain in TON via a polling watcher (convex/ton.ts), so
+ * there's no inbound payment webhook for that rail.
  */
 const http = httpRouter();
 
@@ -22,12 +24,6 @@ http.route({
   path: "/telegram/webhook",
   method: "POST",
   handler: telegramWebhook,
-});
-
-http.route({
-  path: "/stripe/webhook",
-  method: "POST",
-  handler: stripeWebhook,
 });
 
 export default http;

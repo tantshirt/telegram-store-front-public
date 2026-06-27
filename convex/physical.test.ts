@@ -1,15 +1,9 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import schema from "./schema";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-
-vi.mock("./stripe", () => ({
-  refundPaymentIntent: vi.fn(async () => ({ id: "re_1" })),
-  createCheckoutSession: vi.fn(async () => ({ id: "cs_1", url: "https://stripe/mock" })),
-  verifyWebhookSignature: vi.fn(async () => true),
-}));
 
 const modules = import.meta.glob("./**/!(*.*.*)*.*s");
 
@@ -25,11 +19,10 @@ async function setupPhysical(t: ReturnType<typeof convexTest>, inventory: number
   });
 }
 
-const order = (productId: Id<"products">, variantId: Id<"variants">, nonce: string, quantity = 1) => ({
+const order = (productId: Id<"products">, variantId: Id<"variants">, _memo?: string, quantity = 1) => ({
   telegramId: "42",
   items: [{ productId, variantId, quantity }],
   address: { line1: "1 Main St" },
-  nonce,
 });
 
 const countActive = (t: ReturnType<typeof convexTest>, variantId: Id<"variants">) =>
@@ -82,81 +75,5 @@ describe("NFR-2 / FR-9 — anti-oversell reservations", () => {
   });
 });
 
-describe("FR-7 / FR-10 — card fulfillment exactly-once", () => {
-  test("happy path: commits reservation, decrements inventory, creates shipment + order #1001", async () => {
-    const t = convexTest(schema, modules);
-    const { productId, variantId } = await setupPhysical(t, 5);
-    const o = await t.mutation(internal.physical.createPhysicalOrder, order(productId, variantId, "n1", 2));
-
-    const res = await t.mutation(internal.physical.fulfillCard, {
-      orderId: o.orderId, nonce: "n1", paymentIntentId: "pi_1", amount: 2300, currency: "usd",
-    });
-
-    expect(res.status).toBe("paid");
-    expect(res.status === "paid" && res.orderNumber).toBe(1001);
-
-    const variant = await t.run((ctx) => ctx.db.get(variantId));
-    expect(variant?.inventory).toBe(3); // 5 − 2
-
-    const shipments = await t.run((ctx) => ctx.db.query("shipments").collect());
-    expect(shipments).toHaveLength(1);
-    expect(shipments[0].status).toBe("pending");
-    expect(await countActive(t, variantId)).toBe(0); // hold committed
-  });
-
-  test("duplicate webhook (same payment intent) is a no-op", async () => {
-    const t = convexTest(schema, modules);
-    const { productId, variantId } = await setupPhysical(t, 5);
-    const o = await t.mutation(internal.physical.createPhysicalOrder, order(productId, variantId, "n1", 2));
-    const args = { orderId: o.orderId, nonce: "n1", paymentIntentId: "pi_1", amount: 2300, currency: "usd" } as const;
-
-    await t.mutation(internal.physical.fulfillCard, args);
-    const second = await t.mutation(internal.physical.fulfillCard, args);
-
-    expect(second.status).toBe("duplicate_noop");
-    const variant = await t.run((ctx) => ctx.db.get(variantId));
-    expect(variant?.inventory).toBe(3); // not decremented twice
-  });
-
-  test("second distinct charge on a paid order → auto-refunded", async () => {
-    const t = convexTest(schema, modules);
-    const { productId, variantId } = await setupPhysical(t, 5);
-    const o = await t.mutation(internal.physical.createPhysicalOrder, order(productId, variantId, "n1", 1));
-
-    await t.mutation(internal.physical.fulfillCard, {
-      orderId: o.orderId, nonce: "n1", paymentIntentId: "pi_1", amount: 1300, currency: "usd",
-    });
-    const second = await t.mutation(internal.physical.fulfillCard, {
-      orderId: o.orderId, nonce: "n1", paymentIntentId: "pi_2", amount: 1300, currency: "usd",
-    });
-
-    expect(second.status).toBe("auto_refunded_duplicate");
-    const ord = await t.run((ctx) => ctx.db.get(o.orderId));
-    expect(ord?.status).toBe("paid"); // unchanged
-  });
-});
-
-describe("FR-9 — payment after reservation expiry, stock gone → fail-safe refund (no oversell)", () => {
-  test("auto-refunds instead of overselling", async () => {
-    const t = convexTest(schema, modules);
-    const { productId, variantId } = await setupPhysical(t, 1);
-    const o = await t.mutation(internal.physical.createPhysicalOrder, order(productId, variantId, "n1", 1));
-
-    // Simulate: this order's hold expired/released AND the unit was sold to someone else.
-    await t.run(async (ctx) => {
-      const holds = await ctx.db.query("reservations").collect();
-      for (const h of holds) await ctx.db.patch(h._id, { status: "released" });
-      await ctx.db.patch(variantId, { inventory: 0 });
-    });
-
-    const res = await t.mutation(internal.physical.fulfillCard, {
-      orderId: o.orderId, nonce: "n1", paymentIntentId: "pi_late", amount: 1300, currency: "usd",
-    });
-
-    expect(res.status).toBe("auto_refunded_oversold");
-    const ord = await t.run((ctx) => ctx.db.get(o.orderId));
-    expect(ord?.status).toBe("cancelled"); // never paid → no oversell
-    const shipments = await t.run((ctx) => ctx.db.query("shipments").collect());
-    expect(shipments).toHaveLength(0);
-  });
-});
+// On-chain fulfillment (TON) — including the post-expiry fail-safe — is covered in
+// convex/ton.test.ts, which exercises recordTonPayment (the matcher core).

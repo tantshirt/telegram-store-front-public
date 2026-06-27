@@ -57,7 +57,6 @@ describe("FR-7/FR-22 — checkout applies the active pack's fee + tax", () => {
       telegramId: "42",
       items: [{ productId, variantId, quantity: 2 }],
       address: { line1: "1 Sukhumvit", postcode: "10110" },
-      nonce: "n1",
     });
 
     // subtotal 200 + delivery 40 + VAT 7% of 200 (14) = 254

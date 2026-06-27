@@ -62,8 +62,8 @@ const SEED_PRODUCTS: SeedProduct[] = [
     name: "Aurora Tee",
     description: "Heavyweight organic cotton, screen-printed mark. Runs true to size.",
     type: "physical",
-    price: 38,
-    currency: "USD",
+    price: 3.8,
+    currency: "TON",
     inventory: 42,
     coverSeed: "tee",
     gallerySeeds: ["tee-2", "tee-3"],
@@ -73,8 +73,8 @@ const SEED_PRODUCTS: SeedProduct[] = [
     description:
       "Limited first run — brushed fleece, embroidered logo. Once it's gone, it's gone.",
     type: "physical",
-    price: 84,
-    currency: "USD",
+    price: 8.4,
+    currency: "TON",
     inventory: 2,
     coverSeed: "hoodie",
     gallerySeeds: ["hoodie-2"],
@@ -83,8 +83,8 @@ const SEED_PRODUCTS: SeedProduct[] = [
     name: "Enamel Pin",
     description: "Hard-enamel collector's pin with a rubber clutch back.",
     type: "physical",
-    price: 12,
-    currency: "USD",
+    price: 1.2,
+    currency: "TON",
     inventory: 0,
     coverSeed: "pin",
     gallerySeeds: [],
@@ -162,8 +162,9 @@ export const insertSeed = internalMutation({
 
     const shopId = await ctx.db.insert("shops", {
       name: "Aurora Goods",
-      currency: "XTR", // Telegram Stars for the digital demo goods
-      providerPack: "generic",
+      currency: "TON", // physical rail settles on-chain in TON; digital goods use Stars
+      providerPack: "ton",
+      // tonWallet is set by the owner in Settings — the watcher no-ops until then.
     });
 
     // Order numbers start at #1001 (FR-11: gapless per-Shop counter; seeded at 1000).

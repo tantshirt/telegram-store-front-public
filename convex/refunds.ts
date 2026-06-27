@@ -3,15 +3,14 @@ import { api, internal } from "./_generated/api";
 import { v } from "convex/values";
 import { requireOwner, audit } from "./owner";
 import * as telegram from "./telegram";
-import * as stripe from "./stripe";
 
 /**
  * Owner-initiated refund (FR-17, FR-13, NFR-5/11).
  *
  * Refund on the order's ORIGINAL rail; idempotent (re-issuing on a refunded order is a
- * no-op); the money-moving call is followed by a transactional finalize so a crash can't
- * double-refund or drop the bookkeeping. On refund: order → refunded, payment → refunded,
- * digital grant → revoked, audited, buyer notified.
+ * no-op). Stars refunds move money automatically via Telegram. TON refunds are RECORDED
+ * here (order → refunded, grant revoked, buyer notified) and the payer address + amount
+ * are surfaced for the owner to send back from their wallet — no server-side hot key.
  */
 
 /** Authorize + gather what's needed to refund (rail + external charge id + buyer). */
@@ -35,6 +34,9 @@ export const getRefundInfo = query({
       rail: paid?.rail ?? null,
       externalId: paid ? paid.idempotencyKey.split(":")[1] : null,
       buyerTelegramId: user?.telegramId ?? null,
+      // For TON: the owner sends the refund back to this address manually.
+      tonRefundAddress: order.payerTonAddress ?? null,
+      tonRefundAmount: order.currency === "TON" ? order.total : null,
     };
   },
 });
@@ -54,8 +56,11 @@ export const refundOrder = action({
     if (info.rail === "stars") {
       if (!info.buyerTelegramId) return { status: "not_refundable" };
       await telegram.refundStarPayment(info.buyerTelegramId, info.externalId);
+    } else if (info.rail === "ton") {
+      // TON: no server-side hot wallet — record the refund; the owner sends it back
+      // manually to info.tonRefundAddress (surfaced in the dashboard).
     } else {
-      await stripe.refundPaymentIntent(info.externalId);
+      return { status: "not_refundable" };
     }
 
     await ctx.runMutation(internal.refunds.finalizeRefund, { orderId: args.orderId });

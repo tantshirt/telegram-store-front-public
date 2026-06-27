@@ -12,8 +12,8 @@ import { getPack } from "./providerPacks";
 /**
  * Pricing quote for the cart/checkout (FR-22). Runs the active Provider Pack's
  * delivery + tax rules — the SAME functions createPhysicalOrder uses — so the
- * preview matches the amount Stripe charges. Delivery is flat per pack today, so
- * it's known before an address is entered; tax derives from the subtotal.
+ * preview matches the amount the buyer is charged on-chain. Delivery is flat per
+ * pack today, so it's known before an address is entered; tax derives from the subtotal.
  */
 export const quote = query({
   args: { subtotal: v.number(), address: v.optional(v.any()) },

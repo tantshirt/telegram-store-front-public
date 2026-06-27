@@ -24,10 +24,9 @@ import type * as products from "../products.js";
 import type * as providerPacks from "../providerPacks.js";
 import type * as refunds from "../refunds.js";
 import type * as seed from "../seed.js";
-import type * as stripe from "../stripe.js";
-import type * as stripeWebhook from "../stripeWebhook.js";
 import type * as telegram from "../telegram.js";
 import type * as telegramWebhook from "../telegramWebhook.js";
+import type * as ton from "../ton.js";
 import type * as totp from "../totp.js";
 
 import type {
@@ -53,10 +52,9 @@ declare const fullApi: ApiFromModules<{
   providerPacks: typeof providerPacks;
   refunds: typeof refunds;
   seed: typeof seed;
-  stripe: typeof stripe;
-  stripeWebhook: typeof stripeWebhook;
   telegram: typeof telegram;
   telegramWebhook: typeof telegramWebhook;
+  ton: typeof ton;
   totp: typeof totp;
 }>;
 
