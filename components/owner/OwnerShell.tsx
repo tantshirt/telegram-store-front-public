@@ -3,14 +3,17 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
+import { OwnerHome } from "./OwnerHome";
 import { OwnerCatalog } from "./OwnerCatalog";
 import { OwnerFulfillment } from "./OwnerFulfillment";
 import { OwnerOrders } from "./OwnerOrders";
 import { OwnerActivity } from "./OwnerActivity";
+import { OwnerSettings } from "./OwnerSettings";
 
-type TabKey = "catalog" | "fulfillment" | "orders" | "activity";
+type TabKey = "home" | "catalog" | "fulfillment" | "orders" | "activity" | "settings";
 
 const NAV: { key: TabKey; label: string; hint: string; icon: ReactNode }[] = [
+  { key: "home", label: "Home", hint: "Today at a glance", icon: <IconHome /> },
   { key: "catalog", label: "Catalog", hint: "Products, stock & photos", icon: <IconTag /> },
   { key: "fulfillment", label: "Fulfillment", hint: "Ship paid orders", icon: <IconTruck /> },
   { key: "orders", label: "Orders", hint: "History & refunds", icon: <IconReceipt /> },
@@ -24,9 +27,9 @@ const NAV: { key: TabKey; label: string; hint: string; icon: ReactNode }[] = [
  * section constrains its own readable measure.
  */
 export function OwnerShell({ token, onSignOut }: { token: string; onSignOut: () => void }) {
-  const [tab, setTab] = useState<TabKey>("catalog");
+  const [tab, setTab] = useState<TabKey>("home");
   const shop = useQuery(api.products.shopInfo, {});
-  const active = NAV.find((n) => n.key === tab)!;
+  const active = tab === "settings" ? { label: "Settings", hint: "Shop configuration" } : NAV.find((n) => n.key === tab)!;
 
   return (
     <div className="flex min-h-dvh">
@@ -53,12 +56,25 @@ export function OwnerShell({ token, onSignOut }: { token: string; onSignOut: () 
             </button>
           ))}
         </nav>
-        <button
-          onClick={onSignOut}
-          className="mt-auto flex items-center gap-[var(--spacing-xs)] rounded-[var(--radius-md)] px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-sm)] font-semibold text-[color:var(--muted)] transition hover:bg-[color:var(--surface-2)] hover:text-[color:var(--ink)]"
-        >
-          <IconSignOut /> Sign out
-        </button>
+        <div className="mt-auto flex flex-col gap-1">
+          <button
+            onClick={() => setTab("settings")}
+            className={[
+              "flex items-center gap-[var(--spacing-xs)] rounded-[var(--radius-md)] px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-sm)] font-semibold transition",
+              tab === "settings"
+                ? "bg-[color:var(--accent-soft)] text-[color:var(--accent)]"
+                : "text-[color:var(--muted)] hover:bg-[color:var(--surface-2)] hover:text-[color:var(--ink)]",
+            ].join(" ")}
+          >
+            <IconGear /> Settings
+          </button>
+          <button
+            onClick={onSignOut}
+            className="flex items-center gap-[var(--spacing-xs)] rounded-[var(--radius-md)] px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-sm)] font-semibold text-[color:var(--muted)] transition hover:bg-[color:var(--surface-2)] hover:text-[color:var(--ink)]"
+          >
+            <IconSignOut /> Sign out
+          </button>
+        </div>
       </aside>
 
       {/* Content */}
@@ -72,8 +88,14 @@ export function OwnerShell({ token, onSignOut }: { token: string; onSignOut: () 
             </p>
           </div>
           {/* Mobile shows shop identity + sign out here (sidebar is hidden) */}
-          <div className="flex items-center gap-[var(--spacing-sm)] lg:hidden">
-            <ShopAvatar name={shop?.name} size={9} />
+          <div className="flex items-center gap-[var(--spacing-xs)] lg:hidden">
+            <button
+              onClick={() => setTab("settings")}
+              aria-label="Settings"
+              className="grid h-9 w-9 place-items-center rounded-[var(--radius-full)] border border-[color:var(--border)] text-[color:var(--muted)] active:bg-[color:var(--surface-2)]"
+            >
+              <IconGear />
+            </button>
             <button
               onClick={onSignOut}
               aria-label="Sign out"
@@ -85,10 +107,12 @@ export function OwnerShell({ token, onSignOut }: { token: string; onSignOut: () 
         </header>
 
         <main className="mx-auto w-full max-w-[72rem] flex-1 px-[var(--spacing-md)] pb-[calc(72px+env(safe-area-inset-bottom))] pt-[var(--spacing-md)] lg:px-[var(--spacing-xl)] lg:pb-[var(--spacing-3xl)]">
+          {tab === "home" && <OwnerHome token={token} onGoto={setTab} />}
           {tab === "catalog" && <OwnerCatalog token={token} />}
           {tab === "fulfillment" && <OwnerFulfillment token={token} />}
           {tab === "orders" && <OwnerOrders token={token} />}
           {tab === "activity" && <OwnerActivity token={token} />}
+          {tab === "settings" && <OwnerSettings token={token} />}
         </main>
       </div>
 
@@ -146,6 +170,19 @@ function svg(path: ReactNode) {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
       {path}
+    </svg>
+  );
+}
+function IconHome() {
+  return svg(
+    <path d="M4 11l8-7 8 7M6 10v9h12v-9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
+  );
+}
+function IconGear() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   );
 }

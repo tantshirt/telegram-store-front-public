@@ -402,6 +402,132 @@ export const retryNotification = mutation({
 });
 
 // ---------------------------------------------------------------------------
+// Home / overview, search & settings (page 4.2 home, shop config)
+// ---------------------------------------------------------------------------
+
+/** Dashboard home: the numbers an operator opens the app to check, plus what needs action. */
+export const overview = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const shopId = await requireOwner(ctx, token);
+    const shop = await ctx.db.get(shopId);
+    const since = Date.now() - 24 * 60 * 60 * 1000;
+
+    const orders = await ctx.db
+      .query("orders")
+      .withIndex("by_shop", (q) => q.eq("shopId", shopId))
+      .collect();
+    const paidStatuses = new Set(["paid", "processing", "shipped", "completed"]);
+    let revenue24h = 0;
+    let toShip = 0;
+    let awaiting = 0;
+    for (const o of orders) {
+      if (paidStatuses.has(o.status) && o._creationTime >= since) revenue24h += o.total;
+      if (o.status === "paid" || o.status === "shipped") toShip++;
+      if (o.status === "pending_payment" || o.status === "underpaid") awaiting++;
+    }
+
+    const products = await ctx.db
+      .query("products")
+      .withIndex("by_shop", (q) => q.eq("shopId", shopId))
+      .collect();
+    let lowStock = 0;
+    for (const p of products) {
+      if (p.type !== "physical" || !p.isActive) continue;
+      const variants = await ctx.db
+        .query("variants")
+        .withIndex("by_product", (q) => q.eq("productId", p._id))
+        .collect();
+      const stock = variants.reduce((s, v) => s + v.inventory, 0);
+      if (stock <= (p.lowStockThreshold ?? 5)) lowStock++;
+    }
+
+    const unmatched = (await ctx.db.query("tonUnmatchedPayments").collect()).length;
+    const audit = await ctx.db
+      .query("auditLog")
+      .withIndex("by_shop", (q) => q.eq("shopId", shopId))
+      .collect();
+    const recent = audit
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 6)
+      .map((a) => ({ action: a.action, entity: a.entity, at: a.at }));
+
+    return {
+      currency: shop?.currency ?? "TON",
+      revenue24h,
+      toShip,
+      awaiting,
+      lowStock,
+      unmatched,
+      totalOrders: orders.length,
+      liveProducts: products.filter((p) => p.isActive).length,
+      recent,
+      tonWalletSet: Boolean(shop?.tonWallet),
+    };
+  },
+});
+
+/** Owner search across products (name/SKU) and orders (number). */
+export const search = query({
+  args: { token: v.string(), q: v.string() },
+  handler: async (ctx, { token, q }) => {
+    const shopId = await requireOwner(ctx, token);
+    const term = q.trim().toLowerCase();
+    if (!term) return { products: [], orders: [] };
+
+    const products = (
+      await ctx.db.query("products").withIndex("by_shop", (x) => x.eq("shopId", shopId)).collect()
+    )
+      .filter((p) => p.name.toLowerCase().includes(term) || (p.sku ?? "").toLowerCase().includes(term))
+      .slice(0, 8)
+      .map((p) => ({ _id: p._id, name: p.name, type: p.type, isActive: p.isActive }));
+
+    const orders = (
+      await ctx.db.query("orders").withIndex("by_shop", (x) => x.eq("shopId", shopId)).collect()
+    )
+      .filter((o) => String(o.orderNumber ?? "").includes(term))
+      .slice(0, 8)
+      .map((o) => ({ _id: o._id, orderNumber: o.orderNumber ?? null, status: o.status, total: o.total, currency: o.currency }));
+
+    return { products, orders };
+  },
+});
+
+export const shopSettings = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const shopId = await requireOwner(ctx, token);
+    const shop = await ctx.db.get(shopId);
+    if (!shop) return null;
+    return {
+      name: shop.name,
+      currency: shop.currency,
+      providerPack: shop.providerPack,
+      tonWallet: shop.tonWallet ?? null,
+      lowStockThreshold: shop.lowStockThreshold ?? null,
+    };
+  },
+});
+
+export const updateSettings = mutation({
+  args: {
+    token: v.string(),
+    name: v.optional(v.string()),
+    tonWallet: v.optional(v.union(v.string(), v.null())),
+    lowStockThreshold: v.optional(v.union(v.number(), v.null())),
+  },
+  handler: async (ctx, args) => {
+    const shopId = await requireOwner(ctx, args.token);
+    const patch: Record<string, unknown> = {};
+    if (args.name !== undefined) patch.name = args.name;
+    if (args.tonWallet !== undefined) patch.tonWallet = args.tonWallet?.trim() || undefined;
+    if (args.lowStockThreshold !== undefined) patch.lowStockThreshold = args.lowStockThreshold ?? undefined;
+    await ctx.db.patch(shopId, patch);
+    await audit(ctx, shopId, "shop.settings", `shop:${shopId}`);
+  },
+});
+
+// ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
 
