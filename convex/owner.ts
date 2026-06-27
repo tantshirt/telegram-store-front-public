@@ -157,10 +157,10 @@ export const listProducts = query({
           isActive: p.isActive,
           // Raw _storage ids (so the editor can diff/remove) + resolved signed URLs (display).
           coverImage: p.coverImage ?? null,
-          galleryImages: p.galleryImages,
+          galleryImages: p.galleryImages ?? [],
           coverUrl: p.coverImage ? await ctx.storage.getUrl(p.coverImage) : null,
           galleryUrls: (
-            await Promise.all(p.galleryImages.map((id) => ctx.storage.getUrl(id)))
+            await Promise.all((p.galleryImages ?? []).map((id) => ctx.storage.getUrl(id)))
           ).filter((u): u is string => u !== null),
           digitalAsset: p.digitalAsset ?? null,
           variants: variants.map((vt) => ({
@@ -239,11 +239,11 @@ export const updateProduct = mutation({
 
     // Image diff → cleanup. Compute the next image set, delete anything orphaned.
     const nextCover = args.coverImage !== undefined ? args.coverImage ?? undefined : product.coverImage;
-    const nextGallery = args.galleryImages !== undefined ? args.galleryImages : product.galleryImages;
+    const nextGallery = args.galleryImages !== undefined ? args.galleryImages : (product.galleryImages ?? []);
     if (args.coverImage !== undefined || args.galleryImages !== undefined) {
       const before = new Set<Id<"_storage">>([
         ...(product.coverImage ? [product.coverImage] : []),
-        ...product.galleryImages,
+        ...(product.galleryImages ?? []),
       ]);
       const after = new Set<Id<"_storage">>([
         ...(nextCover ? [nextCover] : []),

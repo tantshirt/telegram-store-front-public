@@ -136,7 +136,7 @@ export const getProduct = query({
     // Resolve storage ids → signed URLs: cover first, then the gallery (order preserved).
     const imageIds = [
       ...(product.coverImage ? [product.coverImage] : []),
-      ...product.galleryImages,
+      ...(product.galleryImages ?? []),
     ];
     const images = (
       await Promise.all(imageIds.map((id) => ctx.storage.getUrl(id)))

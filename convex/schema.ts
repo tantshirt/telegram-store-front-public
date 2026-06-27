@@ -70,9 +70,10 @@ export default defineSchema({
     // Product imagery lives in Convex File Storage (native uploads — no external CDN).
     // coverImage is the hero shown on cards + the gallery's first frame; galleryImages
     // are the additional shots (cover is NOT duplicated here). Both are _storage ids,
-    // resolved to signed URLs inside queries via ctx.storage.getUrl().
+    // resolved to signed URLs inside queries via ctx.storage.getUrl(). galleryImages is
+    // optional (code treats a missing value as []) for resilience against partial docs.
     coverImage: v.optional(v.id("_storage")),
-    galleryImages: v.array(v.id("_storage")),
+    galleryImages: v.optional(v.array(v.id("_storage"))),
     isActive: v.boolean(),
     // Digital fulfillment payload (FR-13): a link/file delivered on a paid digital order.
     digitalAsset: v.optional(v.string()),

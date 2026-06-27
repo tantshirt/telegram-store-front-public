@@ -22,15 +22,22 @@ export interface OwnerProduct {
   variants: { _id: string; name: string; priceDelta: number; inventory: number }[];
 }
 
-/** Build the editor's working image state from a saved product's resolved urls. */
+/**
+ * Build the editor's working image state from a saved product's resolved urls.
+ * Defensive against legacy/partial product shapes (e.g. a doc that predates the
+ * cover/gallery schema, served by an older backend) — missing fields → no images,
+ * never a crash.
+ */
 function initialImages(product: OwnerProduct | null): ImageValue {
   if (!product) return { cover: null, gallery: [] };
   const cover =
     product.coverImage && product.coverUrl
       ? { id: product.coverImage, url: product.coverUrl }
       : null;
-  const gallery = product.galleryImages
-    .map((id, i) => ({ id, url: product.galleryUrls[i] }))
+  const ids = product.galleryImages ?? [];
+  const urls = product.galleryUrls ?? [];
+  const gallery = ids
+    .map((id, i) => ({ id, url: urls[i] }))
     .filter((g): g is { id: string; url: string } => Boolean(g.url));
   return { cover, gallery };
 }
