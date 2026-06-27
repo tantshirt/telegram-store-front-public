@@ -1,7 +1,7 @@
-import { httpAction, mutation, query } from "./_generated/server";
+import { httpAction, internalMutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
-import { api } from "./_generated/api";
+import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { validateInitData, InitDataError } from "./initData";
 
@@ -52,7 +52,7 @@ export const tmaAuth = httpAction(async (ctx, request) => {
   const token = crypto.randomUUID();
   const expiresAt = Date.now() + SESSION_TTL_MS;
 
-  const { user } = await ctx.runMutation(api.auth.upsertUserAndSession, {
+  const { user } = await ctx.runMutation(internal.auth.upsertUserAndSession, {
     telegramId: String(validated.user.id),
     username: validated.user.username,
     firstName: validated.user.first_name,
@@ -70,8 +70,13 @@ function jsonError(status: number, message: string): Response {
   });
 }
 
-/** Upsert the Telegram user and create a session. Deterministic (token/expiry passed in). */
-export const upsertUserAndSession = mutation({
+/**
+ * Upsert the Telegram user and create a session. Deterministic (token/expiry passed in).
+ * INTERNAL: only callable from `tmaAuth` after server-side initData HMAC validation.
+ * Must never be public — a public version would let any client mint a session for any
+ * telegramId, bypassing auth entirely.
+ */
+export const upsertUserAndSession = internalMutation({
   args: {
     telegramId: v.string(),
     username: v.optional(v.string()),

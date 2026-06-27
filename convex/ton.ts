@@ -3,7 +3,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { validateInitData } from "./initData";
-import { activeHold } from "./physical";
+import { activeHold, addressValidator } from "./physical";
 
 /**
  * On-chain TON payments for physical goods (replaces the card rail).
@@ -35,7 +35,7 @@ export const createTonCheckout = action({
   args: {
     initDataRaw: v.string(),
     items: v.array(v.object({ productId: v.id("products"), variantId: v.id("variants"), quantity: v.number() })),
-    address: v.any(),
+    address: addressValidator,
   },
   handler: async (
     ctx,

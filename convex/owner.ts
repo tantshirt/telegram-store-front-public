@@ -33,16 +33,18 @@ export const login = action({
       throw new Error("Owner auth isn't configured. Set OWNER_DASHBOARD_PASS_HASH and OWNER_TOTP_SECRET in the Convex env.");
     }
 
-    const inputHash = await sha256Hex(args.passcode);
-    const passOk = timingSafeEqual(inputHash, passHash.toLowerCase());
+    // Throttle FIRST (NFR-8): every attempt is gated before we spend any crypto on
+    // verification — this bounds brute force and removes a verify-timing oracle.
+    const rl = await ctx.runMutation(internal.owner.checkRateLimit, {
+      key: "owner_login",
+      max: LOGIN_MAX,
+      windowMs: LOGIN_WINDOW_MS,
+    });
+    if (!rl.ok) throw new Error("Too many attempts. Wait a few minutes and try again.");
+
+    const passOk = await verifyPasscode(args.passcode, passHash);
     const totpOk = await verifyTOTP(totpSecret, args.totp, Date.now());
     if (!passOk || !totpOk) {
-      const rl = await ctx.runMutation(internal.owner.checkRateLimit, {
-        key: "owner_login",
-        max: LOGIN_MAX,
-        windowMs: LOGIN_WINDOW_MS,
-      });
-      if (!rl.ok) throw new Error("Too many attempts. Wait a few minutes and try again.");
       throw new Error("That passcode or code didn't match. Try again.");
     }
 
@@ -545,13 +547,53 @@ export const updateSettings = mutation({
 // helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * Verify the owner passcode against OWNER_DASHBOARD_PASS_HASH.
+ *
+ * Preferred: set OWNER_PASS_SALT to verify with salted PBKDF2-SHA256 (slow, brute-force
+ * resistant if the hash env ever leaks). Falls back to plain SHA-256 — the documented
+ * skeleton default — when no salt is set, so existing deployments keep working unchanged.
+ * Either way this is gated behind TOTP + a login rate limit; replace with an IdP for prod.
+ */
+async function verifyPasscode(passcode: string, storedHashHex: string): Promise<boolean> {
+  const salt = process.env.OWNER_PASS_SALT;
+  const expected = storedHashHex.trim().toLowerCase();
+  const actual = salt ? await pbkdf2Hex(passcode, salt) : await sha256Hex(passcode);
+  return timingSafeEqual(actual, expected);
+}
+
+async function pbkdf2Hex(passcode: string, salt: string): Promise<string> {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    toArrayBuffer(enc.encode(passcode)),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: toArrayBuffer(enc.encode(salt)), iterations: 210_000 },
+    keyMaterial,
+    256,
+  );
+  return toHex(new Uint8Array(bits));
+}
+
 async function sha256Hex(input: string): Promise<string> {
   const enc = new TextEncoder().encode(input);
-  const buf = new ArrayBuffer(enc.byteLength);
-  new Uint8Array(buf).set(enc);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", toArrayBuffer(enc)));
+  return toHex(digest);
+}
+
+function toArrayBuffer(u8: Uint8Array): ArrayBuffer {
+  const out = new ArrayBuffer(u8.byteLength);
+  new Uint8Array(out).set(u8);
+  return out;
+}
+
+function toHex(bytes: Uint8Array): string {
   let hex = "";
-  for (const b of digest) hex += b.toString(16).padStart(2, "0");
+  for (const b of bytes) hex += b.toString(16).padStart(2, "0");
   return hex;
 }
 

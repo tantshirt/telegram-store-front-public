@@ -7,7 +7,7 @@
  * fulfillment is idempotent + snapshot-checked (FR-10).
  */
 
-const SIG_HEX_LEN = 16; // 64-bit truncated HMAC — adequate for this short-lived integrity tag
+const SIG_HEX_LEN = 32; // 128-bit truncated HMAC integrity tag (fits Telegram's 128-byte payload cap)
 
 export async function signPayload(orderId: string, nonce: string, secret: string): Promise<string> {
   const base = `${orderId}.${nonce}`;

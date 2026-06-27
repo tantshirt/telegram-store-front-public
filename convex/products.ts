@@ -1,6 +1,7 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import { getPack } from "./providerPacks";
+import { addressValidator } from "./physical";
 
 /**
  * Catalog reads (FR-2 browse, FR-3 detail+variants, FR-4 search).
@@ -16,7 +17,7 @@ import { getPack } from "./providerPacks";
  * pack today, so it's known before an address is entered; tax derives from the subtotal.
  */
 export const quote = query({
-  args: { subtotal: v.number(), address: v.optional(v.any()) },
+  args: { subtotal: v.number(), address: v.optional(addressValidator) },
   handler: async (ctx, { subtotal, address }) => {
     const shop = await ctx.db.query("shops").first();
     if (!shop) return null;
@@ -40,7 +41,7 @@ const quoteItem = v.object({
 });
 
 export const quoteCart = query({
-  args: { items: v.array(quoteItem), address: v.optional(v.any()) },
+  args: { items: v.array(quoteItem), address: v.optional(addressValidator) },
   handler: async (ctx, { items, address }) => {
     const shop = await ctx.db.query("shops").first();
     if (!shop) return null;

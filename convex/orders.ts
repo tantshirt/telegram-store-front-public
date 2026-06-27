@@ -58,8 +58,8 @@ export const get = query({
       .query("shipments")
       .withIndex("by_order", (q) => q.eq("orderId", args.orderId))
       .first();
-    // Digital access grant (FR-13). NOTE (skeleton): exposed by orderId, which the buyer
-    // holds; a hardened build would also check the session here.
+    // Digital access grant (FR-13). Ownership is already enforced above
+    // (requireBuyer + order.userId check), so the grant belongs to this buyer.
     const grant = await ctx.db
       .query("grants")
       .withIndex("by_order", (q) => q.eq("orderId", args.orderId))
@@ -100,7 +100,12 @@ export const get = query({
       _id: order._id,
       status: order.status,
       orderNumber: order.orderNumber ?? null,
-      grant: grant ? { assetRef: grant.assetRef, status: grant.status } : null,
+      // Only an ACTIVE grant carries the asset payload. A revoked grant (e.g. after a
+      // refund, FR-13) reports its status but never re-delivers assetRef — closes the
+      // refund-and-keep gap at the API layer, not just in the UI.
+      grant: grant
+        ? { assetRef: grant.status === "active" ? grant.assetRef : null, status: grant.status }
+        : null,
       tonPayment,
       lines,
       total: order.total,

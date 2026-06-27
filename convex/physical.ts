@@ -15,12 +15,40 @@ import { getPack } from "./providerPacks";
 
 export const RESERVATION_TTL_MS = 15 * 60 * 1000;
 const MAX_QUANTITY = 99;
+const ADDRESS_FIELD_MAX = 200;
 
 const lineItem = v.object({
   productId: v.id("products"),
   variantId: v.id("variants"),
   quantity: v.number(),
 });
+
+/**
+ * Shipping-address shape (FR-22). A closed object of optional strings — NOT `v.any()` —
+ * so a buyer can't persist arbitrary/unbounded nested blobs as an "address" (storage
+ * abuse). Provider packs read `line1`/`postcode`; extra packs can read the rest.
+ */
+export const addressValidator = v.object({
+  name: v.optional(v.string()),
+  line1: v.optional(v.string()),
+  line2: v.optional(v.string()),
+  city: v.optional(v.string()),
+  state: v.optional(v.string()),
+  postcode: v.optional(v.string()),
+  country: v.optional(v.string()),
+  phone: v.optional(v.string()),
+});
+
+/** Trim + length-cap every address field before it's stored or validated (defense in depth). */
+export function sanitizeAddress(address: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(address)) {
+    if (typeof val !== "string") continue;
+    const trimmed = val.trim();
+    if (trimmed) out[k] = trimmed.slice(0, ADDRESS_FIELD_MAX);
+  }
+  return out;
+}
 
 /** TON has 9 decimals; convert a decimal TON amount to an integer nanoton string. */
 export function toNano(amountTon: number): string {
@@ -38,7 +66,7 @@ export const createPhysicalOrder = internalMutation({
     username: v.optional(v.string()),
     firstName: v.optional(v.string()),
     items: v.array(lineItem),
-    address: v.any(),
+    address: addressValidator,
     // TON binding (generated in the action so the mutation stays deterministic).
     paymentMemo: v.optional(v.string()),
     paymentExpiresAt: v.optional(v.number()),
@@ -48,7 +76,8 @@ export const createPhysicalOrder = internalMutation({
     if (!shop) throw new Error("No shop configured.");
     if (args.items.length === 0) throw new Error("Your cart is empty.");
     const pack = getPack(shop.providerPack);
-    const addressCheck = pack.validateAddress(args.address as Record<string, unknown>);
+    const address = sanitizeAddress(args.address as Record<string, unknown>);
+    const addressCheck = pack.validateAddress(address);
     if (!addressCheck.ok) throw new Error(addressCheck.reason ?? "Invalid address.");
 
     const existing = await ctx.db
@@ -85,7 +114,7 @@ export const createPhysicalOrder = internalMutation({
     }
 
     const currency = lines[0].currency;
-    const deliveryFee = pack.deliveryFee(args.address as Record<string, unknown>);
+    const deliveryFee = pack.deliveryFee(address);
     const tax = pack.taxLine(subtotal);
     const total = subtotal + deliveryFee + (tax?.amount ?? 0);
     const tonAmountNano = args.paymentMemo ? toNano(total) : undefined;
@@ -97,7 +126,7 @@ export const createPhysicalOrder = internalMutation({
       lines,
       total,
       currency,
-      shippingAddress: args.address,
+      shippingAddress: address,
       paymentMemo: args.paymentMemo,
       tonAmountNano,
       paymentExpiresAt: args.paymentExpiresAt,

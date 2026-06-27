@@ -162,7 +162,7 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
 }
 
 /** Digital access (page 2.5, FR-13) — download when active, revoked after refund. */
-function DigitalAccess({ grant }: { grant: { assetRef: string; status: string } }) {
+function DigitalAccess({ grant }: { grant: { assetRef: string | null; status: string } }) {
   if (grant.status === "revoked") {
     return (
       <p className="mt-[var(--spacing-lg)] text-[length:var(--text-sm)] text-[color:var(--tg-hint)]">
