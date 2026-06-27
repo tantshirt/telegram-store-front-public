@@ -1,3 +1,8 @@
+**Start with [`AGENTS.md`](AGENTS.md)** — the complete briefing on how this
+Telegram Mini App storefront is wired (architecture, data model, auth, the Stars +
+TON money flows, setup, and the rules to follow). Companions: [`PRODUCT.md`](PRODUCT.md)
+(the correctness contract) and [`DESIGN.md`](DESIGN.md) (the visual system).
+
 <!-- convex-ai-start -->
 
 This project uses [Convex](https://convex.dev) as its backend.

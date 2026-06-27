@@ -2,7 +2,9 @@
 
 > An open-source, self-hostable **Telegram Mini App storefront skeleton** — correctness-first. Clone it, configure it, and take a real Telegram Stars payment in minutes.
 
-**Status:** Slice 0 (foundation) scaffolded. The commerce slices (auth → catalog → Stars checkout → fulfillment → refunds) are planned in [`design-artifacts/E-Development/00-development-roadmap.md`](design-artifacts/E-Development/00-development-roadmap.md).
+**Status:** v1 — the full commerce lifecycle (auth → catalog → Stars/TON checkout → fulfillment → refunds) is built and test-covered. See [`PRODUCT.md`](PRODUCT.md) for the capability map and what's still spec-only.
+
+> **Using an AI coding agent (Claude Code, Cursor, vibe-coding)?** Point it at [`AGENTS.md`](AGENTS.md) first — a complete, plain-language + technical briefing of how the whole system is wired and how to set it up the same way it was built. Companions: [`PRODUCT.md`](PRODUCT.md) (what it must do) · [`DESIGN.md`](DESIGN.md) (the visual system).
 
 **License:** MIT.
 
@@ -88,11 +90,12 @@ Open your bot in Telegram, launch the Mini App, and buy the seeded digital produ
 
 ```
 app/         Next.js App Router (Mini App storefront + owner dashboard)
-components/  UI components (see design-artifacts/D-Design-System)
+components/  UI components (design tokens in app/globals.css — see DESIGN.md)
 convex/      Backend: schema + queries/mutations/actions/httpActions/crons
 lib/         tma client, env validation
-design-artifacts/   The full WDS design package (brief → trigger map → specs → design system → build plan)
-_bmad-output/       PRD + engineering SPEC set (source of truth for correctness contracts)
+AGENTS.md    Full system briefing for AI agents + developers
+PRODUCT.md   What the product must do — capabilities + correctness invariants
+DESIGN.md    The "Aurora" design system
 ```
 
 ---
@@ -105,8 +108,8 @@ _bmad-output/       PRD + engineering SPEC set (source of truth for correctness 
 - **Correctness:** exactly-once fulfillment, no oversell, validated `initData`, verified webhooks, transactional notification outbox — all covered by `bun test` (see `convex/*.test.ts`)
 - **Extensible:** Provider Packs + OSS lifecycle (below)
 
-The design package (brief → trigger map → specs → design system → build plan) lives in
-`design-artifacts/`; the correctness contracts (FR-1…22, NFR-1…11) live in `_bmad-output/`.
+The correctness contracts and capability map live in [`PRODUCT.md`](PRODUCT.md); the
+visual system in [`DESIGN.md`](DESIGN.md); the full architecture in [`AGENTS.md`](AGENTS.md).
 
 ## Provider Packs
 
@@ -140,5 +143,3 @@ Before taking real money you MUST address (deliberately left to you):
 - **Hardening** — production secret storage, rate-limit thresholds, backups.
 
 ---
-
-_Built with the Whiteport Design Studio (WDS) methodology._

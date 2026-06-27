@@ -37,3 +37,16 @@ npm-debug.log*
 
 # vercel
 .vercel
+
+# AI-agent tooling, framework installs & build-up scaffolding — kept local, never
+# part of the published app. The distilled, keep-worthy docs are AGENTS.md /
+# PRODUCT.md / DESIGN.md at the repo root.
+/_bmad/
+/_bmad-output/
+/design-artifacts/
+/.adal/
+/.agents/
+/.opencode/
+/.claude/
+/skills-lock.json
+/Telegram Mini App Storefront Lifecycle.md
