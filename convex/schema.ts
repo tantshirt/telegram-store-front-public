@@ -79,6 +79,11 @@ export default defineSchema({
     coverImage: v.optional(v.id("_storage")),
     galleryImages: v.optional(v.array(v.id("_storage"))),
     isActive: v.boolean(),
+    // Merchandising (S3, Shopify-parity): SKU, an optional "was" price for a
+    // strike-through, and the stock level at which the low-stock chip turns amber.
+    sku: v.optional(v.string()),
+    compareAtPrice: v.optional(v.number()),
+    lowStockThreshold: v.optional(v.number()),
     // Digital fulfillment payload (FR-13): a link/file delivered on a paid digital order.
     digitalAsset: v.optional(v.string()),
   })

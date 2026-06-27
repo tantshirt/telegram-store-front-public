@@ -99,13 +99,13 @@ export function OwnerCatalog({ token }: { token: string }) {
                       <span className="font-semibold capitalize">{p.type}</span>
                       <span>·</span>
                       <span className="font-semibold text-[color:var(--ink)]">{priceLabel(p.price, p.currency)}</span>
-                      {stock !== null && <StockTag stock={stock} />}
+                      {stock !== null && <StockTag stock={stock} lowThreshold={p.lowStockThreshold ?? 5} />}
                     </span>
                   </button>
 
                   <span className="hidden text-[length:var(--text-sm)] font-semibold capitalize text-[color:var(--muted)] lg:block">{p.type}</span>
                   <span className="tnum hidden text-[length:var(--text-sm)] font-semibold text-[color:var(--ink)] lg:block">{priceLabel(p.price, p.currency)}</span>
-                  <span className="hidden lg:block">{stock !== null ? <StockTag stock={stock} /> : <span className="text-[length:var(--text-xs)] text-[color:var(--faint)]">—</span>}</span>
+                  <span className="hidden lg:block">{stock !== null ? <StockTag stock={stock} lowThreshold={p.lowStockThreshold ?? 5} /> : <span className="text-[length:var(--text-xs)] text-[color:var(--faint)]">—</span>}</span>
 
                   <span className="flex justify-end">
                     <ActiveToggle
@@ -146,8 +146,8 @@ function Thumb({ url, alt }: { url: string | null; alt: string }) {
   );
 }
 
-function StockTag({ stock }: { stock: number }) {
-  const tone = stock <= 0 ? "var(--faint)" : stock <= 5 ? "var(--warning)" : "var(--success)";
+function StockTag({ stock, lowThreshold = 5 }: { stock: number; lowThreshold?: number }) {
+  const tone = stock <= 0 ? "var(--faint)" : stock <= lowThreshold ? "var(--warning)" : "var(--success)";
   const label = stock <= 0 ? "Sold out" : `${stock} in stock`;
   return (
     <span className="chip text-[length:var(--text-xs)]" style={{ color: tone }}>

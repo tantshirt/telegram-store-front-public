@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { ProductImageManager, type ImageValue } from "./ProductImageManager";
+import { Select, Segmented } from "../ui/Select";
 
 export interface OwnerProduct {
   _id: string;
@@ -14,12 +15,23 @@ export interface OwnerProduct {
   price: number;
   currency: string;
   isActive: boolean;
+  sku: string | null;
+  compareAtPrice: number | null;
+  lowStockThreshold: number | null;
   coverImage: string | null;
   galleryImages: string[];
   coverUrl: string | null;
   galleryUrls: string[];
   digitalAsset: string | null;
   variants: { _id: string; name: string; priceDelta: number; inventory: number }[];
+}
+
+/** Plain-English currency derived from the rail: digital → Telegram Stars, physical → TON. */
+function currencyFor(type: "digital" | "physical"): string {
+  return type === "digital" ? "XTR" : "TON";
+}
+function currencyLabel(currency: string): string {
+  return currency === "XTR" ? "Stars" : currency;
 }
 
 /**
@@ -58,18 +70,24 @@ export function OwnerProductEditor({
 }) {
   const createProduct = useMutation(api.owner.createProduct);
   const updateProduct = useMutation(api.owner.updateProduct);
+  const setProductActive = useMutation(api.owner.setProductActive);
   const deleteUpload = useMutation(api.owner.deleteUpload);
 
   const [name, setName] = useState(product?.name ?? "");
   const [description, setDescription] = useState(product?.description ?? "");
   const [type, setType] = useState<"digital" | "physical">(product?.type ?? "physical");
-  const [price, setPrice] = useState(String(product?.price ?? 50));
-  const [currency, setCurrency] = useState(product?.currency ?? "XTR");
+  const [price, setPrice] = useState(String(product?.price ?? ""));
+  const [compareAt, setCompareAt] = useState(product?.compareAtPrice != null ? String(product.compareAtPrice) : "");
+  const [sku, setSku] = useState(product?.sku ?? "");
   const [inventory, setInventory] = useState("10");
+  const [lowStock, setLowStock] = useState(product?.lowStockThreshold != null ? String(product.lowStockThreshold) : "");
   const [images, setImages] = useState<ImageValue>(() => initialImages(product));
   const [digitalAsset, setDigitalAsset] = useState(product?.digitalAsset ?? "");
+  const [active, setActive] = useState(product?.isActive ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const currency = product?.currency ?? currencyFor(type);
 
   // Every blob uploaded in this editing session. On save we delete any that the
   // owner removed before persisting; on cancel we delete all of them (nothing saved).
@@ -98,8 +116,20 @@ export function OwnerProductEditor({
     onClose();
   }
 
+  const priceNum = Number(price);
+  const compareNum = compareAt.trim() ? Number(compareAt) : null;
+  const lowStockNum = lowStock.trim() ? Number(lowStock) : null;
+  const valid =
+    name.trim().length > 0 &&
+    priceNum > 0 &&
+    (compareNum === null || compareNum > priceNum);
+
   async function save() {
     setError(null);
+    if (!valid) {
+      setError(priceNum > 0 ? "Compare-at price must be higher than the price." : "Add a name and a price above 0.");
+      return;
+    }
     setBusy(true);
     try {
       const coverImage = (images.cover?.id ?? null) as Id<"_storage"> | null;
@@ -110,7 +140,10 @@ export function OwnerProductEditor({
           productId: product._id as Id<"products">,
           name,
           description,
-          price: Number(price),
+          price: priceNum,
+          sku: sku.trim() || undefined,
+          compareAtPrice: compareNum,
+          lowStockThreshold: lowStockNum,
           digitalAsset: isDigital ? digitalAsset : undefined,
           coverImage,
           galleryImages,
@@ -121,9 +154,12 @@ export function OwnerProductEditor({
           name,
           description,
           type,
-          price: Number(price),
-          currency,
+          price: priceNum,
+          currency: currencyFor(type),
           inventory: type === "physical" ? Number(inventory) : 999999,
+          sku: sku.trim() || undefined,
+          compareAtPrice: compareNum ?? undefined,
+          lowStockThreshold: lowStockNum ?? undefined,
           coverImage: coverImage ?? undefined,
           galleryImages,
           digitalAsset: type === "digital" && digitalAsset ? digitalAsset : undefined,
@@ -138,6 +174,12 @@ export function OwnerProductEditor({
     }
   }
 
+  async function toggleActive(next: boolean) {
+    if (!product) return;
+    setActive(next);
+    await setProductActive({ token, productId: product._id as Id<"products">, isActive: next });
+  }
+
   return (
     <section className="mx-auto w-full max-w-[42rem] pb-[var(--spacing-3xl)] pt-[var(--spacing-md)]">
       <button
@@ -149,80 +191,112 @@ export function OwnerProductEditor({
         </svg>
         Catalog
       </button>
-      <h1 className="mt-[var(--spacing-sm)] text-[length:var(--text-xl)] font-extrabold tracking-[-0.02em]">
-        {product ? "Edit product" : "New product"}
-      </h1>
+      <div className="mt-[var(--spacing-sm)] flex items-start justify-between gap-[var(--spacing-md)]">
+        <h1 className="text-[length:var(--text-xl)] font-extrabold tracking-[-0.02em]">
+          {product ? "Edit product" : "New product"}
+        </h1>
+        {product && (
+          <div className="w-40 shrink-0">
+            <Segmented
+              value={active ? "active" : "draft"}
+              onChange={(v) => toggleActive(v === "active")}
+              options={[
+                { value: "draft", label: "Draft" },
+                { value: "active", label: "Live" },
+              ]}
+            />
+          </div>
+        )}
+      </div>
 
-      <div className="card mt-[var(--spacing-lg)] flex flex-col gap-[var(--spacing-md)] p-[var(--spacing-md)]">
-        <Field label="Name">
-          <input value={name} onChange={(e) => setName(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
+      {/* Details */}
+      <Section title="Details" hint="What buyers see on the product page.">
+        <Field label="Name" hint="Keep it short and specific.">
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Aurora Tee" className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
         </Field>
         <Field label="Description">
-          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className="field resize-none px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-md)]" />
+          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Materials, fit, what's included…" className="field resize-none px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-md)]" />
         </Field>
-
         {!product && (
-          <Field label="Type">
-            <div className="flex gap-[var(--spacing-xs)]">
-              {(["physical", "digital"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setType(t)}
-                  className={[
-                    "flex-1 rounded-[var(--radius-md)] border px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-sm)] font-semibold capitalize transition",
-                    type === t
-                      ? "border-transparent bg-[color:var(--accent)] text-[color:var(--accent-ink)]"
-                      : "border-[color:var(--border)] bg-[color:var(--surface-2)] text-[color:var(--muted)]",
-                  ].join(" ")}
-                >
-                  {t}
-                  <span className="ml-1 text-[length:var(--text-2xs)] font-normal opacity-70">
-                    {t === "physical" ? "· card" : "· Stars"}
-                  </span>
-                </button>
-              ))}
-            </div>
+          <Field label="Type" hint={type === "digital" ? "Delivered instantly after payment — paid with Telegram Stars." : "Shipped to the buyer — paid on-chain with TON."}>
+            <Select
+              value={type}
+              onChange={(e) => setType(e.target.value as "digital" | "physical")}
+              options={[
+                { value: "physical", label: "Physical — shipped (TON)" },
+                { value: "digital", label: "Digital — delivered instantly (Stars)" },
+              ]}
+            />
           </Field>
         )}
+      </Section>
 
+      {/* Media */}
+      <Section title="Media" hint="A cover photo and a few gallery shots. First impressions sell.">
+        <ProductImageManager
+          token={token}
+          value={images}
+          onChange={setImages}
+          onSessionUpload={(id) => sessionUploads.current.add(id)}
+        />
+      </Section>
+
+      {/* Pricing */}
+      <Section title="Pricing">
         <div className="flex gap-[var(--spacing-md)]">
-          <Field label={currency === "XTR" ? "Price (Stars)" : "Price"}>
-            <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
+          <Field label={`Price (${currencyLabel(currency)})`} hint={currency === "XTR" ? "In Telegram Stars." : "In TON."}>
+            <input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0" className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
           </Field>
-          {!product && (
-            <Field label="Currency">
-              <input value={currency} onChange={(e) => setCurrency(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
+          <Field label="Compare-at" hint="Optional — shows a strike-through 'was' price.">
+            <input inputMode="decimal" value={compareAt} onChange={(e) => setCompareAt(e.target.value)} placeholder="—" className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
+          </Field>
+        </div>
+      </Section>
+
+      {/* Inventory */}
+      <Section title="Inventory">
+        <Field label="SKU" hint="Optional — your internal product code.">
+          <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="e.g. TEE-BLK-M" className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
+        </Field>
+        <div className="flex gap-[var(--spacing-md)]">
+          {!product && type === "physical" && (
+            <Field label="Starting stock">
+              <input inputMode="numeric" value={inventory} onChange={(e) => setInventory(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
+            </Field>
+          )}
+          {type === "physical" && (
+            <Field label="Low-stock alert" hint="Warn when stock hits this. Default 5.">
+              <input inputMode="numeric" value={lowStock} onChange={(e) => setLowStock(e.target.value)} placeholder="5" className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
             </Field>
           )}
         </div>
+      </Section>
 
-        {isDigital && (
-          <Field label="Digital asset URL (link/file delivered to the buyer)">
-            <input value={digitalAsset} onChange={(e) => setDigitalAsset(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
+      {/* Delivery */}
+      {isDigital ? (
+        <Section title="Delivery" hint="The link or file the buyer receives the moment they pay.">
+          <Field label="Digital asset URL">
+            <input value={digitalAsset} onChange={(e) => setDigitalAsset(e.target.value)} placeholder="https://…" className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
           </Field>
-        )}
+        </Section>
+      ) : (
+        <Section title="Delivery" hint="Buyers enter a shipping address at checkout; you dispatch from Fulfillment.">
+          <p className="text-[length:var(--text-sm)] text-[color:var(--muted)]">Shipped goods — no setup needed here.</p>
+        </Section>
+      )}
 
-        {!product && type === "physical" && (
-          <Field label="Starting stock">
-            <input inputMode="numeric" value={inventory} onChange={(e) => setInventory(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
-          </Field>
-        )}
-        <div className="border-t border-[color:var(--border)] pt-[var(--spacing-md)]">
-          <ProductImageManager
-            token={token}
-            value={images}
-            onChange={setImages}
-            onSessionUpload={(id) => sessionUploads.current.add(id)}
-          />
-        </div>
-
-        <button onClick={save} disabled={busy || !name} className="btn-primary h-12 text-[length:var(--text-md)]">
+      <div className="mt-[var(--spacing-lg)] flex flex-col gap-[var(--spacing-sm)]">
+        <button onClick={save} disabled={busy || !valid} className="btn-primary h-12 text-[length:var(--text-md)]">
           {busy ? "Saving…" : product ? "Save changes" : "Create product"}
         </button>
         {error && (
           <p role="alert" className="rounded-[var(--radius-md)] bg-[color:var(--danger-soft)] px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-sm)] text-[color:var(--danger)]">
             {error}
+          </p>
+        )}
+        {!product && (
+          <p className="text-center text-[length:var(--text-xs)] text-[color:var(--faint)]">
+            New products start as a Draft. Flip to Live when you&rsquo;re ready to sell.
           </p>
         )}
       </div>
@@ -361,11 +435,24 @@ function VariantRow({
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="card mt-[var(--spacing-md)] flex flex-col gap-[var(--spacing-md)] p-[var(--spacing-md)]">
+      <div>
+        <h2 className="text-[length:var(--text-md)] font-extrabold tracking-[-0.01em]">{title}</h2>
+        {hint && <p className="mt-0.5 text-[length:var(--text-xs)] text-[color:var(--muted)]">{hint}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="flex flex-1 flex-col gap-[var(--spacing-2xs)]">
       <span className="text-[length:var(--text-xs)] font-semibold uppercase tracking-wide text-[color:var(--faint)]">{label}</span>
       {children}
+      {hint && <span className="text-[length:var(--text-2xs)] text-[color:var(--faint)]">{hint}</span>}
     </label>
   );
 }

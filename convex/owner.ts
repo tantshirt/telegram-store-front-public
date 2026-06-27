@@ -155,6 +155,9 @@ export const listProducts = query({
           price: p.price,
           currency: p.currency,
           isActive: p.isActive,
+          sku: p.sku ?? null,
+          compareAtPrice: p.compareAtPrice ?? null,
+          lowStockThreshold: p.lowStockThreshold ?? null,
           // Raw _storage ids (so the editor can diff/remove) + resolved signed URLs (display).
           coverImage: p.coverImage ?? null,
           galleryImages: p.galleryImages ?? [],
@@ -186,6 +189,9 @@ export const createProduct = mutation({
     inventory: v.number(),
     coverImage: v.optional(v.id("_storage")),
     galleryImages: v.optional(v.array(v.id("_storage"))),
+    sku: v.optional(v.string()),
+    compareAtPrice: v.optional(v.number()),
+    lowStockThreshold: v.optional(v.number()),
     digitalAsset: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -200,6 +206,9 @@ export const createProduct = mutation({
       coverImage: args.coverImage,
       galleryImages: args.galleryImages ?? [],
       isActive: false, // start inactive; owner flips it on when ready
+      sku: args.sku,
+      compareAtPrice: args.compareAtPrice,
+      lowStockThreshold: args.lowStockThreshold,
       digitalAsset: args.digitalAsset,
     });
     await ctx.db.insert("variants", {
@@ -220,6 +229,9 @@ export const updateProduct = mutation({
     name: v.optional(v.string()),
     description: v.optional(v.string()),
     price: v.optional(v.number()),
+    sku: v.optional(v.string()),
+    compareAtPrice: v.optional(v.union(v.number(), v.null())),
+    lowStockThreshold: v.optional(v.union(v.number(), v.null())),
     digitalAsset: v.optional(v.string()),
     // When provided, these fully replace the product's imagery. Any _storage id that
     // drops out of the cover/gallery set is deleted from storage so blobs don't leak.
@@ -235,6 +247,9 @@ export const updateProduct = mutation({
     if (args.name !== undefined) patch.name = args.name;
     if (args.description !== undefined) patch.description = args.description;
     if (args.price !== undefined) patch.price = args.price;
+    if (args.sku !== undefined) patch.sku = args.sku;
+    if (args.compareAtPrice !== undefined) patch.compareAtPrice = args.compareAtPrice ?? undefined;
+    if (args.lowStockThreshold !== undefined) patch.lowStockThreshold = args.lowStockThreshold ?? undefined;
     if (args.digitalAsset !== undefined) patch.digitalAsset = args.digitalAsset;
 
     // Image diff → cleanup. Compute the next image set, delete anything orphaned.

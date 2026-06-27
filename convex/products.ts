@@ -96,6 +96,8 @@ export const listActive = query({
           currency: p.currency,
           type: p.type,
           image: p.coverImage ? await ctx.storage.getUrl(p.coverImage) : null,
+          compareAtPrice: p.compareAtPrice ?? null,
+          lowStockThreshold: p.lowStockThreshold ?? null,
           stock,
         };
       }),
@@ -149,6 +151,7 @@ export const getProduct = query({
       type: product.type,
       price: product.price,
       currency: product.currency,
+      compareAtPrice: product.compareAtPrice ?? null,
       images,
       variants: withAvailability,
     };

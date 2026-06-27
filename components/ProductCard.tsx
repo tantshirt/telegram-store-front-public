@@ -14,16 +14,18 @@ export interface ProductCardData {
   type?: "digital" | "physical";
   image: string | null;
   stock?: number | null;
+  compareAtPrice?: number | null;
+  lowStockThreshold?: number | null;
 }
 
 /** Live-stock label + tone, shared with ProductDetail. `null` stock → not stock-limited. */
-export function stockMeta(stock: number | null | undefined): {
-  label: string;
-  tone: "ok" | "low" | "out";
-} | null {
+export function stockMeta(
+  stock: number | null | undefined,
+  lowThreshold = 5,
+): { label: string; tone: "ok" | "low" | "out" } | null {
   if (stock === null || stock === undefined) return null;
   if (stock <= 0) return { label: "Sold out", tone: "out" };
-  if (stock <= 5) return { label: `Only ${stock} left`, tone: "low" };
+  if (stock <= lowThreshold) return { label: `Only ${stock} left`, tone: "low" };
   return { label: "In stock", tone: "ok" };
 }
 
@@ -34,8 +36,9 @@ const TONE_COLOR: Record<"ok" | "low" | "out", string> = {
 };
 
 export function ProductCard({ product }: { product: ProductCardData }) {
-  const stock = stockMeta(product.stock);
+  const stock = stockMeta(product.stock, product.lowStockThreshold ?? 5);
   const soldOut = stock?.tone === "out";
+  const hasCompare = product.compareAtPrice != null && product.compareAtPrice > product.price;
 
   return (
     <Link
@@ -79,8 +82,15 @@ export function ProductCard({ product }: { product: ProductCardData }) {
         <div className="truncate text-[length:var(--text-sm)] font-semibold tracking-[-0.01em] text-[color:var(--ink)]">
           {product.name}
         </div>
-        <div className="tnum mt-1 text-[length:var(--text-md)] font-extrabold text-[color:var(--ink)]">
-          {formatPrice(product)}
+        <div className="mt-1 flex items-baseline gap-[var(--spacing-xs)]">
+          <span className="tnum text-[length:var(--text-md)] font-extrabold text-[color:var(--ink)]">
+            {formatPrice(product)}
+          </span>
+          {hasCompare && (
+            <span className="tnum text-[length:var(--text-xs)] text-[color:var(--faint)] line-through">
+              {formatPrice({ price: product.compareAtPrice!, currency: product.currency })}
+            </span>
+          )}
         </div>
       </div>
     </Link>
