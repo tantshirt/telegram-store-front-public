@@ -1,18 +1,32 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/cart";
 import { formatPrice } from "./ProductCard";
 
 /** Cart (page 3.1). Physical goods, single-rail by construction. */
 export function Cart() {
-  const { items, setQty, remove, subtotal } = useCart();
+  const { items, setQty, remove, subtotal, count } = useCart();
   const router = useRouter();
 
   if (items.length === 0) {
     return (
-      <section className="py-[var(--spacing-2xl)] text-center text-[color:var(--tg-hint)]">
-        Your cart is empty.
+      <section className="flex min-h-[70dvh] flex-col items-center justify-center text-center">
+        <span className="grid h-16 w-16 place-items-center rounded-[var(--radius-full)] bg-[color:var(--surface)] text-[color:var(--faint)] shadow-[var(--shadow-soft)]">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M6 7h13l-1.2 8.4a2 2 0 0 1-2 1.6H9.2a2 2 0 0 1-2-1.6L6 7zM6 7L5.2 4H3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+        <h1 className="mt-[var(--spacing-md)] text-[length:var(--text-lg)] font-bold text-[color:var(--ink)]">
+          Your cart is empty
+        </h1>
+        <p className="mt-1 text-[length:var(--text-sm)] text-[color:var(--muted)]">
+          Find something worth the tap.
+        </p>
+        <Link href="/" className="btn-primary mt-[var(--spacing-lg)] flex h-11 items-center px-[var(--spacing-xl)] text-[length:var(--text-md)]">
+          Browse the store
+        </Link>
       </section>
     );
   }
@@ -20,51 +34,96 @@ export function Cart() {
   const currency = items[0].currency;
 
   return (
-    <section className="py-[var(--spacing-lg)]">
-      <h1 className="text-[length:var(--text-xl)] font-semibold">Cart</h1>
+    <section className="pb-[calc(var(--spacing-3xl)+var(--spacing-2xl))] pt-[var(--spacing-md)]">
+      <h1 className="text-[length:var(--text-2xl)] font-extrabold tracking-[-0.02em]">Cart</h1>
+      <p className="mt-1 text-[length:var(--text-sm)] text-[color:var(--muted)]">
+        {count} {count === 1 ? "item" : "items"}
+      </p>
 
-      <ul className="mt-[var(--spacing-lg)] divide-y divide-[color:var(--tg-secondary-bg)]">
+      <ul className="mt-[var(--spacing-lg)] flex flex-col gap-[var(--spacing-sm)]">
         {items.map((i) => (
-          <li key={i.variantId} className="flex items-center justify-between py-[var(--spacing-md)]">
-            <div>
-              <div className="text-[length:var(--text-md)] font-medium">{i.name}</div>
-              <div className="text-[length:var(--text-xs)] text-[color:var(--tg-hint)]">
+          <li key={i.variantId} className="card flex items-center gap-[var(--spacing-md)] p-[var(--spacing-sm)]">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[length:var(--text-md)] font-bold text-[color:var(--ink)]">{i.name}</div>
+              <div className="tnum mt-0.5 text-[length:var(--text-xs)] text-[color:var(--muted)]">
                 {formatPrice({ price: i.unitPrice, currency: i.currency })} each
               </div>
+              <button
+                onClick={() => remove(i.variantId)}
+                className="mt-[var(--spacing-xs)] text-[length:var(--text-xs)] font-semibold text-[color:var(--faint)] active:text-[color:var(--danger)]"
+              >
+                Remove
+              </button>
             </div>
-            <div className="flex items-center gap-[var(--spacing-sm)]">
-              <button onClick={() => setQty(i.variantId, i.quantity - 1)} className={stepBtn}>−</button>
-              <span className="w-5 text-center text-[length:var(--text-md)]">{i.quantity}</span>
-              <button onClick={() => setQty(i.variantId, i.quantity + 1)} className={stepBtn}>+</button>
-              <button onClick={() => remove(i.variantId)} className="ml-[var(--spacing-xs)] text-[length:var(--text-xs)] text-[color:var(--tg-hint)]">remove</button>
+
+            <div className="flex flex-col items-end gap-[var(--spacing-xs)]">
+              <span className="tnum text-[length:var(--text-md)] font-extrabold text-[color:var(--ink)]">
+                {formatPrice({ price: i.unitPrice * i.quantity, currency: i.currency })}
+              </span>
+              <div className="flex items-center gap-1 rounded-[var(--radius-full)] bg-[color:var(--surface-2)] p-1">
+                <Stepper label="Decrease" onClick={() => setQty(i.variantId, i.quantity - 1)}>−</Stepper>
+                <span className="tnum w-6 text-center text-[length:var(--text-sm)] font-bold">{i.quantity}</span>
+                <Stepper label="Increase" onClick={() => setQty(i.variantId, i.quantity + 1)}>+</Stepper>
+              </div>
             </div>
           </li>
         ))}
       </ul>
 
-      <div className="mt-[var(--spacing-lg)] space-y-[var(--spacing-2xs)] text-[length:var(--text-md)]">
-        <div className="flex justify-between font-semibold">
-          <span>Subtotal</span>
-          <span>{formatPrice({ price: subtotal, currency })}</span>
+      <div className="card mt-[var(--spacing-lg)] space-y-[var(--spacing-xs)] p-[var(--spacing-md)]">
+        <Row label="Subtotal" value={formatPrice({ price: subtotal, currency })} />
+        <Row label="Delivery & tax" value="Calculated at checkout" muted />
+        <div className="my-[var(--spacing-xs)] h-px bg-[color:var(--border)]" />
+        <div className="flex items-center justify-between">
+          <span className="text-[length:var(--text-md)] font-bold">Total</span>
+          <span className="tnum text-[length:var(--text-lg)] font-extrabold text-[color:var(--ink)]">
+            {formatPrice({ price: subtotal, currency })}
+          </span>
         </div>
-        <p className="text-[length:var(--text-xs)] text-[color:var(--tg-hint)]">
-          Delivery &amp; tax calculated at checkout.
-        </p>
       </div>
 
-      <p className="mt-[var(--spacing-md)] text-[length:var(--text-xs)] text-[color:var(--tg-hint)]">
-        Items are reserved while you check out, so they won&rsquo;t sell out from under you.
+      <p className="mt-[var(--spacing-md)] flex items-center justify-center gap-1.5 text-[length:var(--text-xs)] text-[color:var(--muted)]">
+        <span className="chip-dot" style={{ color: "var(--success)" }} />
+        Reserved while you check out — they won&rsquo;t sell out from under you.
       </p>
 
-      <button
-        onClick={() => router.push("/checkout")}
-        className="mt-[var(--spacing-lg)] w-full rounded-[var(--radius-md)] bg-[color:var(--tg-accent)] py-[var(--spacing-sm)] text-[length:var(--text-md)] font-semibold text-[color:var(--tg-accent-text)]"
-      >
-        Checkout
-      </button>
+      <div className="glass safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-[color:var(--border)]">
+        <div className="mx-auto flex max-w-screen-sm items-center gap-[var(--spacing-md)] px-[var(--spacing-md)] py-[var(--spacing-sm)]">
+          <div className="min-w-0">
+            <div className="text-[length:var(--text-2xs)] text-[color:var(--faint)]">Total</div>
+            <div className="tnum truncate text-[length:var(--text-md)] font-extrabold">
+              {formatPrice({ price: subtotal, currency })}
+            </div>
+          </div>
+          <button
+            onClick={() => router.push("/checkout")}
+            className="btn-primary ml-auto h-12 flex-1 px-[var(--spacing-lg)] text-[length:var(--text-md)]"
+          >
+            Checkout →
+          </button>
+        </div>
+      </div>
     </section>
   );
 }
 
-const stepBtn =
-  "h-7 w-7 rounded-[var(--radius-full)] bg-[color:var(--tg-secondary-bg)] text-[length:var(--text-md)]";
+function Stepper({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      aria-label={label}
+      onClick={onClick}
+      className="grid h-7 w-7 place-items-center rounded-[var(--radius-full)] bg-[color:var(--surface)] text-[length:var(--text-md)] font-bold text-[color:var(--ink)] transition active:scale-90"
+    >
+      {children}
+    </button>
+  );
+}
+
+function Row({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
+  return (
+    <div className="flex items-center justify-between text-[length:var(--text-sm)]">
+      <span className="text-[color:var(--muted)]">{label}</span>
+      <span className={muted ? "text-[color:var(--faint)]" : "tnum font-semibold text-[color:var(--ink)]"}>{value}</span>
+    </div>
+  );
+}

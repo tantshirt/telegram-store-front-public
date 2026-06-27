@@ -7,6 +7,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { useCart } from "@/lib/cart";
 import { getInitDataRaw } from "@/lib/tma";
 import { track } from "@/lib/analytics";
+import { formatPrice } from "./ProductCard";
 
 /** Physical checkout (page 3.2) — address + redirect to Stripe hosted Checkout. */
 export function Checkout() {
@@ -16,8 +17,11 @@ export function Checkout() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const subtotal = items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
+  const currency = items[0]?.currency ?? "";
+
   if (items.length === 0) {
-    return <section className="py-[var(--spacing-2xl)] text-center text-[color:var(--tg-hint)]">Your cart is empty.</section>;
+    return <section className="py-[var(--spacing-2xl)] text-center text-[color:var(--muted)]">Your cart is empty.</section>;
   }
 
   async function pay() {
@@ -49,34 +53,63 @@ export function Checkout() {
   }
 
   return (
-    <section className="py-[var(--spacing-lg)]">
-      <h1 className="text-[length:var(--text-xl)] font-semibold">Shipping address</h1>
-      <div className="mt-[var(--spacing-lg)] flex flex-col gap-[var(--spacing-md)]">
-        {(["name", "line1", "city", "postcode"] as const).map((field) => (
-          <input
-            key={field}
-            value={form[field]}
-            onChange={(e) => setForm({ ...form, [field]: e.target.value })}
-            placeholder={LABELS[field]}
-            className="h-11 rounded-[var(--radius-md)] bg-[color:var(--tg-secondary-bg)] px-[var(--spacing-sm)] text-[length:var(--text-md)] outline-none"
-          />
-        ))}
+    <section className="pb-[calc(var(--spacing-3xl)+var(--spacing-2xl))] pt-[var(--spacing-md)]">
+      <h1 className="text-[length:var(--text-2xl)] font-extrabold tracking-[-0.02em]">Checkout</h1>
+      <p className="mt-1 text-[length:var(--text-sm)] text-[color:var(--muted)]">Where should we ship it?</p>
 
-        <button
-          onClick={pay}
-          disabled={busy || !form.name || !form.line1}
-          className="h-11 rounded-[var(--radius-md)] bg-[color:var(--tg-accent)] text-[length:var(--text-md)] font-semibold text-[color:var(--tg-accent-text)] disabled:opacity-50"
-        >
-          {busy ? "Redirecting…" : "Pay by card"}
-        </button>
-        <p className="text-[length:var(--text-xs)] text-[color:var(--tg-hint)]">
-          🔒 Card details are entered on Stripe&rsquo;s secure page — never on this site.
+      <div className="card mt-[var(--spacing-lg)] flex flex-col gap-[var(--spacing-md)] p-[var(--spacing-md)]">
+        {(["name", "line1", "city", "postcode"] as const).map((field) => (
+          <label key={field} className="flex flex-col gap-[var(--spacing-2xs)]">
+            <span className="text-[length:var(--text-xs)] font-semibold uppercase tracking-wide text-[color:var(--faint)]">
+              {LABELS[field]}
+            </span>
+            <input
+              value={form[field]}
+              onChange={(e) => setForm({ ...form, [field]: e.target.value })}
+              placeholder={LABELS[field]}
+              className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]"
+            />
+          </label>
+        ))}
+      </div>
+
+      <div className="card mt-[var(--spacing-md)] flex items-center justify-between p-[var(--spacing-md)]">
+        <span className="text-[length:var(--text-md)] font-bold">Subtotal</span>
+        <span className="tnum text-[length:var(--text-md)] font-extrabold">
+          {formatPrice({ price: subtotal, currency })}
+        </span>
+      </div>
+
+      <p className="mt-[var(--spacing-md)] flex items-center justify-center gap-1.5 text-center text-[length:var(--text-xs)] text-[color:var(--muted)]">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden>
+          <rect x="5" y="11" width="14" height="9" rx="2" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+        Card details are entered on Stripe&rsquo;s secure page — never here.
+      </p>
+
+      {error && (
+        <p role="alert" className="mt-[var(--spacing-md)] rounded-[var(--radius-md)] bg-[color:var(--danger-soft)] px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-sm)] text-[color:var(--danger)]">
+          {error}
         </p>
-        {error && (
-          <p role="alert" className="text-[length:var(--text-sm)] text-[color:var(--color-error)]">
-            {error}
-          </p>
-        )}
+      )}
+
+      <div className="glass safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-[color:var(--border)]">
+        <div className="mx-auto flex max-w-screen-sm items-center gap-[var(--spacing-md)] px-[var(--spacing-md)] py-[var(--spacing-sm)]">
+          <div className="min-w-0">
+            <div className="text-[length:var(--text-2xs)] text-[color:var(--faint)]">Total</div>
+            <div className="tnum truncate text-[length:var(--text-md)] font-extrabold">
+              {formatPrice({ price: subtotal, currency })}
+            </div>
+          </div>
+          <button
+            onClick={pay}
+            disabled={busy || !form.name || !form.line1}
+            className="btn-primary ml-auto h-12 flex-1 px-[var(--spacing-lg)] text-[length:var(--text-md)]"
+          >
+            {busy ? "Redirecting…" : "Pay by card"}
+          </button>
+        </div>
       </div>
     </section>
   );

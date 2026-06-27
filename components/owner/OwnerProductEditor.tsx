@@ -21,6 +21,7 @@ export interface OwnerProduct {
 /**
  * Product editor (page 5.2). Create mode (no product) or edit mode (existing product).
  * Images are added by URL in v1; presigned R2 upload is a later enhancement.
+ * In edit mode, the VariantManager restocks inventory live (FR-2).
  */
 export function OwnerProductEditor({
   token,
@@ -36,10 +37,10 @@ export function OwnerProductEditor({
 
   const [name, setName] = useState(product?.name ?? "");
   const [description, setDescription] = useState(product?.description ?? "");
-  const [type, setType] = useState<"digital" | "physical">(product?.type ?? "digital");
+  const [type, setType] = useState<"digital" | "physical">(product?.type ?? "physical");
   const [price, setPrice] = useState(String(product?.price ?? 50));
   const [currency, setCurrency] = useState(product?.currency ?? "XTR");
-  const [inventory, setInventory] = useState("999999");
+  const [inventory, setInventory] = useState("10");
   const [imageUrl, setImageUrl] = useState("");
   const [digitalAsset, setDigitalAsset] = useState(product?.digitalAsset ?? "");
   const [busy, setBusy] = useState(false);
@@ -68,7 +69,7 @@ export function OwnerProductEditor({
           type,
           price: Number(price),
           currency,
-          inventory: Number(inventory),
+          inventory: type === "physical" ? Number(inventory) : 999999,
           imageUrl: imageUrl || undefined,
           digitalAsset: type === "digital" && digitalAsset ? digitalAsset : undefined,
         });
@@ -82,68 +83,86 @@ export function OwnerProductEditor({
   }
 
   return (
-    <section className="py-[var(--spacing-lg)]">
-      <button onClick={onClose} className="text-[length:var(--text-sm)] text-[color:var(--tg-hint)]">
-        ← Back
+    <section className="pb-[var(--spacing-3xl)] pt-[var(--spacing-md)]">
+      <button
+        onClick={onClose}
+        className="flex items-center gap-1 text-[length:var(--text-sm)] font-semibold text-[color:var(--muted)] active:text-[color:var(--ink)]"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+          <path d="M15 18l-6-6 6-6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Catalog
       </button>
-      <h1 className="mt-[var(--spacing-sm)] text-[length:var(--text-xl)] font-semibold">
+      <h1 className="mt-[var(--spacing-sm)] text-[length:var(--text-xl)] font-extrabold tracking-[-0.02em]">
         {product ? "Edit product" : "New product"}
       </h1>
 
-      <div className="mt-[var(--spacing-lg)] flex flex-col gap-[var(--spacing-md)]">
+      <div className="card mt-[var(--spacing-lg)] flex flex-col gap-[var(--spacing-md)] p-[var(--spacing-md)]">
         <Field label="Name">
-          <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
+          <input value={name} onChange={(e) => setName(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
         </Field>
         <Field label="Description">
-          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className={inputCls} />
+          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className="field resize-none px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-md)]" />
         </Field>
 
         {!product && (
           <Field label="Type">
-            <select value={type} onChange={(e) => setType(e.target.value as "digital" | "physical")} className={inputCls}>
-              <option value="digital">Digital (Stars)</option>
-              <option value="physical">Physical (Card)</option>
-            </select>
+            <div className="flex gap-[var(--spacing-xs)]">
+              {(["physical", "digital"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setType(t)}
+                  className={[
+                    "flex-1 rounded-[var(--radius-md)] border px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-sm)] font-semibold capitalize transition",
+                    type === t
+                      ? "border-transparent bg-[color:var(--accent)] text-[color:var(--accent-ink)]"
+                      : "border-[color:var(--border)] bg-[color:var(--surface-2)] text-[color:var(--muted)]",
+                  ].join(" ")}
+                >
+                  {t}
+                  <span className="ml-1 text-[length:var(--text-2xs)] font-normal opacity-70">
+                    {t === "physical" ? "· card" : "· Stars"}
+                  </span>
+                </button>
+              ))}
+            </div>
           </Field>
         )}
 
         <div className="flex gap-[var(--spacing-md)]">
-          <Field label="Price">
-            <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} className={inputCls} />
+          <Field label={currency === "XTR" ? "Price (Stars)" : "Price"}>
+            <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
           </Field>
           {!product && (
             <Field label="Currency">
-              <input value={currency} onChange={(e) => setCurrency(e.target.value)} className={inputCls} />
+              <input value={currency} onChange={(e) => setCurrency(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
             </Field>
           )}
         </div>
 
         {isDigital && (
           <Field label="Digital asset URL (link/file delivered to the buyer)">
-            <input value={digitalAsset} onChange={(e) => setDigitalAsset(e.target.value)} className={inputCls} />
+            <input value={digitalAsset} onChange={(e) => setDigitalAsset(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
           </Field>
         )}
 
+        {!product && type === "physical" && (
+          <Field label="Starting stock">
+            <input inputMode="numeric" value={inventory} onChange={(e) => setInventory(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
+          </Field>
+        )}
         {!product && (
-          <>
-            <Field label="Inventory (Standard variant)">
-              <input inputMode="numeric" value={inventory} onChange={(e) => setInventory(e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="Image URL (optional)">
-              <input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} className={inputCls} />
-            </Field>
-          </>
+          <Field label="Image URL (optional)">
+            <input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://…" className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
+          </Field>
         )}
 
-        <button
-          onClick={save}
-          disabled={busy || !name}
-          className="h-11 rounded-[var(--radius-md)] bg-[color:var(--tg-accent)] text-[length:var(--text-md)] font-semibold text-[color:var(--tg-accent-text)] disabled:opacity-50"
-        >
+        <button onClick={save} disabled={busy || !name} className="btn-primary h-12 text-[length:var(--text-md)]">
           {busy ? "Saving…" : product ? "Save changes" : "Create product"}
         </button>
         {error && (
-          <p role="alert" className="text-[length:var(--text-sm)] text-[color:var(--color-error)]">
+          <p role="alert" className="rounded-[var(--radius-md)] bg-[color:var(--danger-soft)] px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-sm)] text-[color:var(--danger)]">
             {error}
           </p>
         )}
@@ -154,55 +173,139 @@ export function OwnerProductEditor({
   );
 }
 
+/** Stock + variants. Each variant inventory is editable in place — this is how the owner restocks. */
 function VariantManager({ token, product }: { token: string; product: OwnerProduct }) {
   const addVariant = useMutation(api.owner.addVariant);
   const [name, setName] = useState("");
   const [priceDelta, setPriceDelta] = useState("0");
   const [inventory, setInventory] = useState("0");
+  const isDigital = product.type === "digital";
 
   return (
-    <div className="mt-[var(--spacing-2xl)]">
-      <h2 className="text-[length:var(--text-lg)] font-semibold">Variants</h2>
-      <ul className="mt-[var(--spacing-sm)] text-[length:var(--text-sm)]">
+    <div className="mt-[var(--spacing-xl)]">
+      <div className="flex items-baseline justify-between">
+        <h2 className="text-[length:var(--text-lg)] font-extrabold tracking-[-0.01em]">
+          {isDigital ? "Variants" : "Stock & variants"}
+        </h2>
+        {!isDigital && (
+          <span className="tnum text-[length:var(--text-xs)] font-semibold text-[color:var(--muted)]">
+            {product.variants.reduce((s, v) => s + v.inventory, 0)} total units
+          </span>
+        )}
+      </div>
+
+      <ul className="mt-[var(--spacing-sm)] flex flex-col gap-[var(--spacing-sm)]">
         {product.variants.map((v) => (
-          <li key={v._id} className="flex justify-between py-[var(--spacing-2xs)]">
-            <span>{v.name}</span>
-            <span className="text-[color:var(--tg-hint)]">+{v.priceDelta} · stock {v.inventory}</span>
-          </li>
+          <VariantRow key={v._id} token={token} variant={v} currency={product.currency} digital={isDigital} />
         ))}
       </ul>
-      <div className="mt-[var(--spacing-md)] flex gap-[var(--spacing-xs)]">
-        <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
-        <input placeholder="+price" inputMode="numeric" value={priceDelta} onChange={(e) => setPriceDelta(e.target.value)} className={inputCls} />
-        <input placeholder="stock" inputMode="numeric" value={inventory} onChange={(e) => setInventory(e.target.value)} className={inputCls} />
-        <button
-          onClick={async () => {
-            if (!name) return;
-            await addVariant({
-              token,
-              productId: product._id as Id<"products">,
-              name,
-              priceDelta: Number(priceDelta),
-              inventory: Number(inventory),
-            });
-            setName("");
-          }}
-          className="shrink-0 rounded-[var(--radius-md)] bg-[color:var(--tg-secondary-bg)] px-[var(--spacing-sm)] text-[length:var(--text-sm)]"
-        >
-          Add
-        </button>
+
+      <div className="card mt-[var(--spacing-md)] p-[var(--spacing-sm)]">
+        <div className="text-[length:var(--text-xs)] font-semibold uppercase tracking-wide text-[color:var(--faint)]">
+          Add variant
+        </div>
+        <div className="mt-[var(--spacing-xs)] flex gap-[var(--spacing-xs)]">
+          <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} className="field h-10 min-w-0 flex-1 px-[var(--spacing-sm)] text-[length:var(--text-sm)]" />
+          <input placeholder="+price" inputMode="numeric" value={priceDelta} onChange={(e) => setPriceDelta(e.target.value)} className="field h-10 w-16 px-[var(--spacing-xs)] text-center text-[length:var(--text-sm)]" />
+          <input placeholder="stock" inputMode="numeric" value={inventory} onChange={(e) => setInventory(e.target.value)} className="field h-10 w-16 px-[var(--spacing-xs)] text-center text-[length:var(--text-sm)]" />
+          <button
+            onClick={async () => {
+              if (!name) return;
+              await addVariant({
+                token,
+                productId: product._id as Id<"products">,
+                name,
+                priceDelta: Number(priceDelta),
+                inventory: Number(inventory),
+              });
+              setName("");
+              setPriceDelta("0");
+              setInventory("0");
+            }}
+            className="btn-ghost shrink-0 px-[var(--spacing-md)] text-[length:var(--text-sm)]"
+          >
+            Add
+          </button>
+        </div>
       </div>
     </div>
   );
 }
 
-const inputCls =
-  "w-full rounded-[var(--radius-md)] bg-[color:var(--tg-secondary-bg)] px-[var(--spacing-sm)] py-[var(--spacing-2xs)] text-[length:var(--text-md)] outline-none";
+function VariantRow({
+  token,
+  variant,
+  currency,
+  digital,
+}: {
+  token: string;
+  variant: { _id: string; name: string; priceDelta: number; inventory: number };
+  currency: string;
+  digital: boolean;
+}) {
+  const updateVariant = useMutation(api.owner.updateVariant);
+  const [qty, setQty] = useState(variant.inventory);
+  const [saving, setSaving] = useState(false);
+  const dirty = qty !== variant.inventory;
+  const low = !digital && qty <= 5;
+
+  function commit(next: number) {
+    setQty(Math.max(0, Math.floor(next)));
+  }
+
+  async function persist() {
+    if (!dirty) return;
+    setSaving(true);
+    try {
+      await updateVariant({ token, variantId: variant._id as Id<"variants">, inventory: qty });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <li className="card flex items-center gap-[var(--spacing-sm)] p-[var(--spacing-sm)]">
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[length:var(--text-sm)] font-bold text-[color:var(--ink)]">{variant.name}</div>
+        <div className="tnum mt-0.5 text-[length:var(--text-xs)] text-[color:var(--muted)]">
+          {variant.priceDelta ? `+${variant.priceDelta} ${currency === "XTR" ? "⭐" : currency}` : "base price"}
+          {!digital && (
+            <span style={{ color: low ? "var(--warning)" : "var(--muted)" }}> · {qty} in stock</span>
+          )}
+        </div>
+      </div>
+
+      {digital ? (
+        <span className="text-[length:var(--text-xs)] font-semibold text-[color:var(--faint)]">unlimited</span>
+      ) : (
+        <div className="flex items-center gap-[var(--spacing-xs)]">
+          <div className="flex items-center gap-1 rounded-[var(--radius-full)] bg-[color:var(--surface-2)] p-1">
+            <button aria-label="Decrease stock" onClick={() => commit(qty - 1)} className="grid h-7 w-7 place-items-center rounded-[var(--radius-full)] bg-[color:var(--surface)] text-[length:var(--text-md)] font-bold active:scale-90">−</button>
+            <input
+              inputMode="numeric"
+              value={qty}
+              onChange={(e) => commit(Number(e.target.value.replace(/\D/g, "")) || 0)}
+              className="tnum w-9 bg-transparent text-center text-[length:var(--text-sm)] font-bold outline-none"
+            />
+            <button aria-label="Increase stock" onClick={() => commit(qty + 1)} className="grid h-7 w-7 place-items-center rounded-[var(--radius-full)] bg-[color:var(--surface)] text-[length:var(--text-md)] font-bold active:scale-90">+</button>
+          </div>
+          <button
+            onClick={persist}
+            disabled={!dirty || saving}
+            className="btn-primary h-9 px-[var(--spacing-sm)] text-[length:var(--text-xs)] disabled:opacity-40"
+          >
+            {saving ? "…" : "Save"}
+          </button>
+        </div>
+      )}
+    </li>
+  );
+}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-1 flex-col gap-[var(--spacing-2xs)]">
-      <span className="text-[length:var(--text-sm)] text-[color:var(--tg-hint)]">{label}</span>
+      <span className="text-[length:var(--text-xs)] font-semibold uppercase tracking-wide text-[color:var(--faint)]">{label}</span>
       {children}
     </label>
   );

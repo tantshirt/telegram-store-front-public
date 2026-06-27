@@ -237,6 +237,31 @@ export const addVariant = mutation({
   },
 });
 
+/** Restock / rename / re-price a variant (FR-2). Inventory edits flow live to the storefront. */
+export const updateVariant = mutation({
+  args: {
+    token: v.string(),
+    variantId: v.id("variants"),
+    name: v.optional(v.string()),
+    priceDelta: v.optional(v.number()),
+    inventory: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const shopId = await requireOwner(ctx, args.token);
+    const variant = await ctx.db.get(args.variantId);
+    if (!variant) throw new Error("Variant not found.");
+    const product = await ctx.db.get(variant.productId);
+    if (!product || product.shopId !== shopId) throw new Error("Variant not found.");
+
+    const patch: Record<string, unknown> = {};
+    if (args.name !== undefined) patch.name = args.name;
+    if (args.priceDelta !== undefined) patch.priceDelta = args.priceDelta;
+    if (args.inventory !== undefined) patch.inventory = Math.max(0, Math.floor(args.inventory));
+    await ctx.db.patch(args.variantId, patch);
+    await audit(ctx, shopId, "variant.update", `variant:${args.variantId}`);
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Orders, audit & outbox (pages 4.2 / 4.5 / 4.6)
 // ---------------------------------------------------------------------------

@@ -40,25 +40,19 @@ export function getInitDataRaw(): string {
   return getWebApp()?.initData ?? "";
 }
 
-/** Maps Telegram themeParams onto our CSS variables. Call on mount + theme change. */
+/**
+ * Adopt Telegram's light/dark *signal* — but not its colors.
+ *
+ * A premium storefront owns its palette; it can't inherit whatever theme the
+ * user happens to run inside Telegram. So we read only `colorScheme` and flip
+ * our own `data-theme` (the Aurora tokens in globals.css do the rest). Outside
+ * Telegram we keep the dark default set on <html>.
+ */
 export function applyTelegramTheme(): void {
   const wa = getWebApp();
   if (!wa) return;
-  const p = wa.themeParams ?? {};
-  const root = document.documentElement.style;
-  const map: Record<string, string | undefined> = {
-    "--tg-bg": p.bg_color,
-    "--tg-text": p.text_color,
-    "--tg-hint": p.hint_color,
-    "--tg-link": p.link_color,
-    "--tg-accent": p.button_color,
-    "--tg-accent-text": p.button_text_color,
-    "--tg-secondary-bg": p.secondary_bg_color,
-    "--tg-destructive": p.destructive_text_color,
-  };
-  for (const [cssVar, value] of Object.entries(map)) {
-    if (value) root.setProperty(cssVar, value);
-  }
+  const scheme = wa.colorScheme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", scheme);
 }
 
 export interface AuthedUser {

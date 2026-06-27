@@ -35,8 +35,17 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
   if (order.status === "pending_payment") {
     return (
       <Centered>
-        <div className="text-[length:var(--text-lg)] font-medium">Confirming your payment…</div>
-        <div className="mt-[var(--spacing-xs)] text-[length:var(--text-sm)] text-[color:var(--tg-hint)]">
+        <span className="relative grid h-16 w-16 place-items-center">
+          <span className="absolute inset-0 animate-ping rounded-[var(--radius-full)] bg-[color:var(--accent-soft)]" />
+          <span className="grid h-12 w-12 place-items-center rounded-[var(--radius-full)] bg-[color:var(--surface)] text-[color:var(--accent)] shadow-[var(--shadow-soft)]">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path d="M12 7v5l3 2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.6" />
+            </svg>
+          </span>
+        </span>
+        <div className="mt-[var(--spacing-md)] text-[length:var(--text-lg)] font-bold text-[color:var(--ink)]">Confirming your payment…</div>
+        <div className="mt-[var(--spacing-2xs)] text-[length:var(--text-sm)] text-[color:var(--muted)]">
           This takes a moment. You can keep this open.
         </div>
       </Centered>
@@ -44,32 +53,46 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
   }
 
   const paid = order.status === "paid" || order.status === "completed" || order.status === "processing";
+  const refunded = order.status === "refunded";
 
   return (
-    <section className="py-[var(--spacing-xl)]">
-      <div className="text-center">
-        <div className="text-[length:var(--text-2xl)] font-bold text-[color:var(--color-success)]">
-          {paid ? "✓ Paid" : order.status === "refunded" ? "Refunded" : order.status}
-        </div>
+    <section className="pb-[var(--spacing-3xl)] pt-[var(--spacing-xl)]">
+      <div className="flex flex-col items-center text-center">
+        <span
+          className="grid h-16 w-16 place-items-center rounded-[var(--radius-full)] shadow-[var(--shadow-soft)]"
+          style={{
+            background: refunded ? "var(--surface)" : "var(--accent-soft)",
+            color: refunded ? "var(--faint)" : "var(--success)",
+          }}
+        >
+          {paid ? (
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          ) : (
+            <span className="text-[length:var(--text-lg)] font-bold">↺</span>
+          )}
+        </span>
+        <h1 className="mt-[var(--spacing-md)] text-[length:var(--text-2xl)] font-extrabold tracking-[-0.02em]">
+          {paid ? "Payment confirmed" : refunded ? "Refunded" : order.status}
+        </h1>
         {order.orderNumber !== null && (
-          <div className="mt-[var(--spacing-2xs)] font-mono text-[length:var(--text-lg)] font-semibold">
+          <div className="tnum mt-1 rounded-[var(--radius-full)] bg-[color:var(--surface)] px-[var(--spacing-sm)] py-1 text-[length:var(--text-sm)] font-bold text-[color:var(--muted)]">
             Order #{order.orderNumber}
           </div>
         )}
       </div>
 
-      <div className="mt-[var(--spacing-lg)] rounded-[var(--radius-md)] bg-[color:var(--tg-secondary-bg)] p-[var(--spacing-lg)]">
+      <div className="card mt-[var(--spacing-lg)] p-[var(--spacing-md)]">
         {order.lines.map((l, i) => (
-          <div key={i} className="flex justify-between text-[length:var(--text-md)]">
-            <span className="text-[color:var(--tg-hint)]">
-              {l.quantity} × item
-            </span>
-            <span>{formatPrice({ price: l.unitPrice * l.quantity, currency: l.currency })}</span>
+          <div key={i} className="flex justify-between py-1 text-[length:var(--text-md)]">
+            <span className="text-[color:var(--muted)]">{l.quantity} × item</span>
+            <span className="tnum font-semibold">{formatPrice({ price: l.unitPrice * l.quantity, currency: l.currency })}</span>
           </div>
         ))}
-        <div className="mt-[var(--spacing-sm)] flex justify-between border-t border-[color:var(--tg-bg)] pt-[var(--spacing-sm)] text-[length:var(--text-md)] font-semibold">
+        <div className="mt-[var(--spacing-xs)] flex justify-between border-t border-[color:var(--border)] pt-[var(--spacing-sm)] text-[length:var(--text-md)] font-extrabold">
           <span>Total</span>
-          <span>{formatPrice({ price: order.total, currency: order.currency })}</span>
+          <span className="tnum">{formatPrice({ price: order.total, currency: order.currency })}</span>
         </div>
       </div>
 
@@ -78,8 +101,8 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
       {order.shipment && <Tracking shipment={order.shipment} />}
 
       {paid && (
-        <p className="mt-[var(--spacing-md)] text-center text-[length:var(--text-sm)] text-[color:var(--tg-hint)]">
-          We&rsquo;ve sent your confirmation. Thanks!
+        <p className="mt-[var(--spacing-md)] text-center text-[length:var(--text-sm)] text-[color:var(--muted)]">
+          We&rsquo;ve sent your confirmation. Thanks for shopping!
         </p>
       )}
     </section>
@@ -102,12 +125,15 @@ function DigitalAccess({ grant }: { grant: { assetRef: string; status: string } 
           href={grant.assetRef}
           target="_blank"
           rel="noreferrer"
-          className="block w-full rounded-[var(--radius-md)] bg-[color:var(--tg-accent)] py-[var(--spacing-sm)] text-center text-[length:var(--text-md)] font-semibold text-[color:var(--tg-accent-text)]"
+          className="btn-primary flex h-12 w-full items-center justify-center gap-2 text-[length:var(--text-md)]"
         >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M12 4v10m0 0l-4-4m4 4l4-4M5 19h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
           Open / Download
         </a>
       ) : (
-        <p className="text-[length:var(--text-sm)] text-[color:var(--tg-hint)]">
+        <p className="text-[length:var(--text-sm)] text-[color:var(--muted)]">
           Your download will be available shortly.
         </p>
       )}
@@ -138,24 +164,41 @@ function Tracking({ shipment }: { shipment: ShipmentView }) {
   const events = [...shipment.events].sort((a, b) => b.at - a.at);
 
   return (
-    <div className="mt-[var(--spacing-lg)]">
-      <h2 className="text-[length:var(--text-lg)] font-semibold">Tracking</h2>
+    <div className="card mt-[var(--spacing-lg)] p-[var(--spacing-md)]">
+      <h2 className="text-[length:var(--text-lg)] font-extrabold tracking-[-0.01em]">Tracking</h2>
 
-      <ol className="mt-[var(--spacing-md)] space-y-[var(--spacing-xs)]">
-        {STEPS.map((label, i) => (
-          <li key={label} className="flex items-center gap-[var(--spacing-sm)]">
-            <span
-              className="inline-block h-3 w-3 rounded-[var(--radius-full)]"
-              style={{ background: i <= idx ? "var(--color-success)" : "var(--tg-hint)" }}
-            />
-            <span
-              className="text-[length:var(--text-md)]"
-              style={{ color: i <= idx ? "var(--tg-text)" : "var(--tg-hint)" }}
-            >
-              {label}
-            </span>
-          </li>
-        ))}
+      {/* Horizontal stepper with a connecting rail. */}
+      <ol className="mt-[var(--spacing-lg)] flex items-start">
+        {STEPS.map((label, i) => {
+          const done = i <= idx;
+          const isLast = i === STEPS.length - 1;
+          return (
+            <li key={label} className="relative flex flex-1 flex-col items-center">
+              {!isLast && (
+                <span
+                  className="absolute left-1/2 top-[11px] h-[3px] w-full"
+                  style={{ background: i < idx ? "var(--accent)" : "var(--border)" }}
+                />
+              )}
+              <span
+                className="relative z-10 grid h-6 w-6 place-items-center rounded-[var(--radius-full)] text-[length:var(--text-2xs)] font-bold transition"
+                style={{
+                  background: done ? "var(--accent)" : "var(--surface-2)",
+                  color: done ? "var(--accent-ink)" : "var(--faint)",
+                  boxShadow: i === idx ? "0 0 0 4px var(--accent-soft)" : "none",
+                }}
+              >
+                {done ? "✓" : i + 1}
+              </span>
+              <span
+                className="mt-2 text-center text-[length:var(--text-2xs)] font-semibold"
+                style={{ color: done ? "var(--ink)" : "var(--faint)" }}
+              >
+                {label}
+              </span>
+            </li>
+          );
+        })}
       </ol>
 
       {shipment.trackingUrl && (
@@ -163,24 +206,30 @@ function Tracking({ shipment }: { shipment: ShipmentView }) {
           href={shipment.trackingUrl}
           target="_blank"
           rel="noreferrer"
-          className="mt-[var(--spacing-md)] inline-block text-[length:var(--text-sm)] text-[color:var(--tg-link)] underline"
+          className="btn-ghost mt-[var(--spacing-lg)] flex h-11 items-center justify-center gap-2 text-[length:var(--text-sm)]"
         >
-          Track delivery{shipment.carrier ? ` (${shipment.carrier})` : ""}
+          Track delivery{shipment.carrier ? ` · ${shipment.carrier}` : ""}
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M7 17L17 7M17 7H9M17 7v8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </a>
       )}
 
       {shipment.podPhoto && (
         <div className="mt-[var(--spacing-md)]">
-          <div className="text-[length:var(--text-sm)] text-[color:var(--tg-hint)]">Delivered</div>
+          <div className="text-[length:var(--text-xs)] font-semibold uppercase tracking-wide text-[color:var(--faint)]">Proof of delivery</div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={shipment.podPhoto} alt="Proof of delivery" className="mt-[var(--spacing-2xs)] w-full rounded-[var(--radius-md)]" />
+          <img src={shipment.podPhoto} alt="Proof of delivery" className="mt-[var(--spacing-2xs)] w-full rounded-[var(--radius-md)] border border-[color:var(--border)]" />
         </div>
       )}
 
       {events.length > 0 && (
-        <ul className="mt-[var(--spacing-lg)] space-y-[var(--spacing-2xs)] text-[length:var(--text-sm)] text-[color:var(--tg-hint)]">
+        <ul className="mt-[var(--spacing-lg)] space-y-[var(--spacing-xs)] border-t border-[color:var(--border)] pt-[var(--spacing-md)]">
           {events.map((e, i) => (
-            <li key={i}>{e.status.replace(/_/g, " ")}</li>
+            <li key={i} className="flex items-center gap-[var(--spacing-sm)] text-[length:var(--text-sm)] capitalize text-[color:var(--muted)]">
+              <span className="chip-dot" style={{ color: i === 0 ? "var(--accent)" : "var(--faint)" }} />
+              {e.status.replace(/_/g, " ")}
+            </li>
           ))}
         </ul>
       )}

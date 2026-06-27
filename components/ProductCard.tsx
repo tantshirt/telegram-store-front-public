@@ -1,42 +1,93 @@
 import Link from "next/link";
 
 /**
- * ProductCard [[product-card]] — image · name · price tile (FR-2).
- * Tapping opens product detail. Price shown with the Stars glyph for XTR.
+ * ProductCard [[product-card]] — image · name · price · live-stock tile (FR-2).
+ * Tapping opens product detail. Price shows the Stars glyph for XTR. Physical
+ * goods surface live availability ("Only 2 left" / "Sold out"); digital goods
+ * aren't stock-limited so they show no scarcity.
  */
 export interface ProductCardData {
   _id: string;
   name: string;
   price: number;
   currency: string;
+  type?: "digital" | "physical";
   image: string | null;
+  stock?: number | null;
 }
 
+/** Live-stock label + tone, shared with ProductDetail. `null` stock → not stock-limited. */
+export function stockMeta(stock: number | null | undefined): {
+  label: string;
+  tone: "ok" | "low" | "out";
+} | null {
+  if (stock === null || stock === undefined) return null;
+  if (stock <= 0) return { label: "Sold out", tone: "out" };
+  if (stock <= 5) return { label: `Only ${stock} left`, tone: "low" };
+  return { label: "In stock", tone: "ok" };
+}
+
+const TONE_COLOR: Record<"ok" | "low" | "out", string> = {
+  ok: "var(--success)",
+  low: "var(--warning)",
+  out: "var(--faint)",
+};
+
 export function ProductCard({ product }: { product: ProductCardData }) {
+  const stock = stockMeta(product.stock);
+  const soldOut = stock?.tone === "out";
+
   return (
     <Link
       href={`/product/${product._id}`}
-      className="block rounded-[var(--radius-md)] bg-[color:var(--tg-secondary-bg)] p-[var(--spacing-sm)] active:opacity-80"
+      className="group block overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface)] shadow-[var(--shadow-soft)] transition active:scale-[0.985]"
     >
-      <div className="aspect-square w-full overflow-hidden rounded-[var(--radius-sm)] bg-[color:var(--tg-bg)]">
+      <div className="relative aspect-square w-full overflow-hidden bg-[color:var(--surface-2)]">
         {product.image ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={product.image} alt={product.name} className="h-full w-full object-cover" />
+          <img
+            src={product.image}
+            alt={product.name}
+            className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.04] ${
+              soldOut ? "opacity-45 grayscale" : ""
+            }`}
+          />
         ) : (
-          <div className="flex h-full w-full items-center justify-center text-[length:var(--text-2xs)] text-[color:var(--tg-hint)]">
-            no image
+          <div className="grid h-full w-full place-items-center text-[color:var(--faint)]">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <rect x="3" y="3" width="18" height="18" rx="3" stroke="currentColor" strokeWidth="1.5" />
+              <circle cx="8.5" cy="9" r="1.5" fill="currentColor" />
+              <path d="M21 16l-5-5L5 21" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
           </div>
         )}
+        {stock && (
+          <span
+            className="chip absolute left-2 top-2 px-2 py-1 text-[length:var(--text-2xs)] backdrop-blur-md"
+            style={{
+              color: TONE_COLOR[stock.tone],
+              background: "color-mix(in oklch, var(--bg) 62%, transparent)",
+            }}
+          >
+            <span className="chip-dot" />
+            {stock.label}
+          </span>
+        )}
       </div>
-      <div className="mt-[var(--spacing-xs)] text-[length:var(--text-md)] font-medium">
-        {product.name}
+
+      <div className="p-[var(--spacing-sm)]">
+        <div className="truncate text-[length:var(--text-sm)] font-semibold tracking-[-0.01em] text-[color:var(--ink)]">
+          {product.name}
+        </div>
+        <div className="tnum mt-1 text-[length:var(--text-md)] font-extrabold text-[color:var(--ink)]">
+          {formatPrice(product)}
+        </div>
       </div>
-      <div className="text-[length:var(--text-md)] font-semibold">{formatPrice(product)}</div>
     </Link>
   );
 }
 
 /** Minimal price formatting — Stars (XTR) get the ⭐ glyph; other currencies show the code. */
 export function formatPrice({ price, currency }: { price: number; currency: string }): string {
-  return currency === "XTR" ? `⭐ ${price}` : `${price} ${currency}`;
+  return currency === "XTR" ? `⭐ ${price.toLocaleString()}` : `${price.toLocaleString()} ${currency}`;
 }
