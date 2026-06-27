@@ -9,6 +9,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 const SESSION_COOKIE = "tsf_session";
 
+// Auth proxy: reads env, calls Convex, sets an HttpOnly cookie — never prerender/cache it.
+export const dynamic = "force-dynamic";
+
 export async function POST(req: NextRequest) {
   // Convex provisions this as NEXT_PUBLIC_CONVEX_SITE_URL in .env.local on `convex dev`.
   const convexSite =

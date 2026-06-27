@@ -74,6 +74,18 @@ export const ownerOrder = query({
       .query("shipments")
       .withIndex("by_order", (q) => q.eq("orderId", orderId))
       .first();
+    const lines = await Promise.all(
+      order.lines.map(async (l) => {
+        const product = await ctx.db.get(l.productId);
+        return {
+          name: product?.name ?? "Item",
+          quantity: l.quantity,
+          unitPrice: l.unitPrice,
+          currency: l.currency,
+          thumb: product?.coverImage ? await ctx.storage.getUrl(product.coverImage) : null,
+        };
+      }),
+    );
     return {
       _id: order._id,
       orderNumber: order.orderNumber ?? null,
@@ -81,6 +93,7 @@ export const ownerOrder = query({
       total: order.total,
       currency: order.currency,
       address: order.shippingAddress ?? null,
+      lines,
       shipment: shipment
         ? {
             status: shipment.status,

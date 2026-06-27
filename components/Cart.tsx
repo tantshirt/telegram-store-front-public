@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQuery } from "convex/react";
+import { api } from "@convex/_generated/api";
 import { useCart } from "@/lib/cart";
 import { formatPrice } from "./ProductCard";
 
@@ -9,6 +11,9 @@ import { formatPrice } from "./ProductCard";
 export function Cart() {
   const { items, setQty, remove, subtotal, count } = useCart();
   const router = useRouter();
+  // Live pricing from the active Provider Pack — matches what Stripe will charge.
+  const quote = useQuery(api.products.quote, { subtotal });
+  const total = quote?.total ?? subtotal;
 
   if (items.length === 0) {
     return (
@@ -72,12 +77,19 @@ export function Cart() {
 
       <div className="card mt-[var(--spacing-lg)] space-y-[var(--spacing-xs)] p-[var(--spacing-md)]">
         <Row label="Subtotal" value={formatPrice({ price: subtotal, currency })} />
-        <Row label="Delivery & tax" value="Calculated at checkout" muted />
+        <Row
+          label="Delivery"
+          value={quote ? formatPrice({ price: quote.deliveryFee, currency }) : "—"}
+          muted={!quote}
+        />
+        {quote?.tax && (
+          <Row label={quote.tax.label} value={formatPrice({ price: quote.tax.amount, currency })} />
+        )}
         <div className="my-[var(--spacing-xs)] h-px bg-[color:var(--border)]" />
         <div className="flex items-center justify-between">
           <span className="text-[length:var(--text-md)] font-bold">Total</span>
           <span className="tnum text-[length:var(--text-lg)] font-extrabold text-[color:var(--ink)]">
-            {formatPrice({ price: subtotal, currency })}
+            {formatPrice({ price: total, currency })}
           </span>
         </div>
       </div>
@@ -92,7 +104,7 @@ export function Cart() {
           <div className="min-w-0">
             <div className="text-[length:var(--text-2xs)] text-[color:var(--faint)]">Total</div>
             <div className="tnum truncate text-[length:var(--text-md)] font-extrabold">
-              {formatPrice({ price: subtotal, currency })}
+              {formatPrice({ price: total, currency })}
             </div>
           </div>
           <button

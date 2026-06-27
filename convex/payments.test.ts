@@ -40,7 +40,7 @@ async function setupShop(t: ReturnType<typeof convexTest>) {
       type: "digital",
       price: 50,
       currency: "XTR",
-      images: [],
+      galleryImages: [],
       isActive: true,
     });
     return { shopId, userId, productId };

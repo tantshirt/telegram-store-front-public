@@ -13,7 +13,7 @@ async function setupPaidDigital(t: ReturnType<typeof convexTest>) {
     const shopId = await ctx.db.insert("shops", { name: "S", currency: "XTR", providerPack: "generic" });
     const userId = await ctx.db.insert("users", { telegramId: "42" });
     const productId = await ctx.db.insert("products", {
-      shopId, name: "Template", description: "d", type: "digital", price: 50, currency: "XTR", images: [], isActive: true,
+      shopId, name: "Template", description: "d", type: "digital", price: 50, currency: "XTR", galleryImages: [], isActive: true,
     });
     const orderId = await ctx.db.insert("orders", {
       shopId, userId, status: "paid", orderNumber: 1001,

@@ -35,7 +35,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="safe-top safe-bottom relative min-h-dvh">
       <div className="app-aura" aria-hidden />
       {!isOwner && <StoreHeader showBack={Boolean(pathname && pathname !== "/")} />}
-      <main className="relative mx-auto w-full max-w-screen-sm px-[var(--spacing-md)]">
+      {/* Buyer routes stay a centered mobile column; the owner console goes full-bleed
+          and owns its own desktop layout (sidebar + wide content) via OwnerShell. */}
+      <main
+        className={
+          isOwner
+            ? "relative w-full"
+            : "relative mx-auto w-full max-w-screen-sm px-[var(--spacing-md)]"
+        }
+      >
         {children}
       </main>
     </div>

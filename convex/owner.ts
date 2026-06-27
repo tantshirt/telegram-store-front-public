@@ -106,6 +106,32 @@ export async function audit(ctx: MutationCtx, shopId: Id<"shops">, actionName: s
 // Catalog management
 // ---------------------------------------------------------------------------
 
+/**
+ * Mint a one-shot upload URL for a product image (cover or gallery). The client
+ * POSTs the file bytes to this URL and gets back a `{ storageId }` it then hands
+ * to create/updateProduct. Owner-gated so only an authed owner can write blobs.
+ */
+export const generateProductUploadUrl = mutation({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    await requireOwner(ctx, token);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/**
+ * Delete an uploaded blob that never got attached to a saved product (the editor
+ * uploads eagerly, so a removed-before-save or cancelled image would otherwise
+ * leak). Owner-gated. Persisted product images are cleaned by updateProduct's diff.
+ */
+export const deleteUpload = mutation({
+  args: { token: v.string(), storageId: v.id("_storage") },
+  handler: async (ctx, { token, storageId }) => {
+    await requireOwner(ctx, token);
+    await ctx.storage.delete(storageId);
+  },
+});
+
 /** All products (active + inactive) with variants, for the owner catalog. */
 export const listProducts = query({
   args: { token: v.string() },
@@ -129,7 +155,13 @@ export const listProducts = query({
           price: p.price,
           currency: p.currency,
           isActive: p.isActive,
-          images: p.images,
+          // Raw _storage ids (so the editor can diff/remove) + resolved signed URLs (display).
+          coverImage: p.coverImage ?? null,
+          galleryImages: p.galleryImages,
+          coverUrl: p.coverImage ? await ctx.storage.getUrl(p.coverImage) : null,
+          galleryUrls: (
+            await Promise.all(p.galleryImages.map((id) => ctx.storage.getUrl(id)))
+          ).filter((u): u is string => u !== null),
           digitalAsset: p.digitalAsset ?? null,
           variants: variants.map((vt) => ({
             _id: vt._id,
@@ -152,7 +184,8 @@ export const createProduct = mutation({
     price: v.number(),
     currency: v.string(),
     inventory: v.number(),
-    imageUrl: v.optional(v.string()),
+    coverImage: v.optional(v.id("_storage")),
+    galleryImages: v.optional(v.array(v.id("_storage"))),
     digitalAsset: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -164,7 +197,8 @@ export const createProduct = mutation({
       type: args.type,
       price: args.price,
       currency: args.currency,
-      images: args.imageUrl ? [args.imageUrl] : [],
+      coverImage: args.coverImage,
+      galleryImages: args.galleryImages ?? [],
       isActive: false, // start inactive; owner flips it on when ready
       digitalAsset: args.digitalAsset,
     });
@@ -187,6 +221,10 @@ export const updateProduct = mutation({
     description: v.optional(v.string()),
     price: v.optional(v.number()),
     digitalAsset: v.optional(v.string()),
+    // When provided, these fully replace the product's imagery. Any _storage id that
+    // drops out of the cover/gallery set is deleted from storage so blobs don't leak.
+    coverImage: v.optional(v.union(v.id("_storage"), v.null())),
+    galleryImages: v.optional(v.array(v.id("_storage"))),
   },
   handler: async (ctx, args) => {
     const shopId = await requireOwner(ctx, args.token);
@@ -198,6 +236,26 @@ export const updateProduct = mutation({
     if (args.description !== undefined) patch.description = args.description;
     if (args.price !== undefined) patch.price = args.price;
     if (args.digitalAsset !== undefined) patch.digitalAsset = args.digitalAsset;
+
+    // Image diff → cleanup. Compute the next image set, delete anything orphaned.
+    const nextCover = args.coverImage !== undefined ? args.coverImage ?? undefined : product.coverImage;
+    const nextGallery = args.galleryImages !== undefined ? args.galleryImages : product.galleryImages;
+    if (args.coverImage !== undefined || args.galleryImages !== undefined) {
+      const before = new Set<Id<"_storage">>([
+        ...(product.coverImage ? [product.coverImage] : []),
+        ...product.galleryImages,
+      ]);
+      const after = new Set<Id<"_storage">>([
+        ...(nextCover ? [nextCover] : []),
+        ...nextGallery,
+      ]);
+      for (const id of before) {
+        if (!after.has(id)) await ctx.storage.delete(id);
+      }
+      patch.coverImage = nextCover;
+      patch.galleryImages = nextGallery;
+    }
+
     await ctx.db.patch(args.productId, patch);
     await audit(ctx, shopId, "product.update", `product:${args.productId}`);
   },

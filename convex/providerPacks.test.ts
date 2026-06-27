@@ -47,7 +47,7 @@ describe("FR-7/FR-22 — checkout applies the active pack's fee + tax", () => {
       const shopId = await ctx.db.insert("shops", { name: "S", currency: "THB", providerPack: "sea" });
       await ctx.db.insert("counters", { shopId, name: "order_number", value: 1000 });
       const productId = await ctx.db.insert("products", {
-        shopId, name: "Pin", description: "d", type: "physical", price: 100, currency: "THB", images: [], isActive: true,
+        shopId, name: "Pin", description: "d", type: "physical", price: 100, currency: "THB", galleryImages: [], isActive: true,
       });
       const variantId = await ctx.db.insert("variants", { productId, name: "Standard", priceDelta: 0, inventory: 10 });
       return { productId, variantId };

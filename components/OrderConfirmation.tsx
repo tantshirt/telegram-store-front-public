@@ -84,13 +84,21 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
       </div>
 
       <div className="card mt-[var(--spacing-lg)] p-[var(--spacing-md)]">
-        {order.lines.map((l, i) => (
-          <div key={i} className="flex justify-between py-1 text-[length:var(--text-md)]">
-            <span className="text-[color:var(--muted)]">{l.quantity} × item</span>
-            <span className="tnum font-semibold">{formatPrice({ price: l.unitPrice * l.quantity, currency: l.currency })}</span>
-          </div>
-        ))}
-        <div className="mt-[var(--spacing-xs)] flex justify-between border-t border-[color:var(--border)] pt-[var(--spacing-sm)] text-[length:var(--text-md)] font-extrabold">
+        <ul className="flex flex-col gap-[var(--spacing-sm)]">
+          {order.lines.map((l, i) => (
+            <li key={i} className="flex items-center gap-[var(--spacing-sm)]">
+              <OrderThumb url={l.thumb} alt={l.name} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[length:var(--text-md)] font-semibold text-[color:var(--ink)]">{l.name}</div>
+                <div className="tnum text-[length:var(--text-xs)] text-[color:var(--muted)]">
+                  {l.quantity} × {formatPrice({ price: l.unitPrice, currency: l.currency })}
+                </div>
+              </div>
+              <span className="tnum shrink-0 font-semibold">{formatPrice({ price: l.unitPrice * l.quantity, currency: l.currency })}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-[var(--spacing-md)] flex justify-between border-t border-[color:var(--border)] pt-[var(--spacing-sm)] text-[length:var(--text-md)] font-extrabold">
           <span>Total</span>
           <span className="tnum">{formatPrice({ price: order.total, currency: order.currency })}</span>
         </div>
@@ -232,6 +240,24 @@ function Tracking({ shipment }: { shipment: ShipmentView }) {
             </li>
           ))}
         </ul>
+      )}
+    </div>
+  );
+}
+
+function OrderThumb({ url, alt }: { url: string | null; alt: string }) {
+  return (
+    <div className="h-12 w-12 shrink-0 overflow-hidden rounded-[var(--radius-md)] border border-[color:var(--border)] bg-[color:var(--surface-2)]">
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt={alt} className="h-full w-full object-cover" loading="lazy" />
+      ) : (
+        <div className="grid h-full w-full place-items-center text-[color:var(--faint)]">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" strokeWidth="1.6" />
+            <path d="M3 16l5-5 4 4 3-3 6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </div>
       )}
     </div>
   );

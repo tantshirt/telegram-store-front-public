@@ -23,10 +23,12 @@ export function OwnerOrderDispatch({
   token,
   orderId,
   onClose,
+  inSplit,
 }: {
   token: string;
   orderId: string;
   onClose: () => void;
+  inSplit?: boolean;
 }) {
   const order = useQuery(api.fulfillment.ownerOrder, { token, orderId: orderId as Id<"orders"> });
   const attach = useMutation(api.fulfillment.attachTracking);
@@ -62,18 +64,38 @@ export function OwnerOrderDispatch({
   const oid = orderId as Id<"orders">;
 
   return (
-    <div className="mt-[var(--spacing-md)]">
-      <button onClick={onClose} className="text-[length:var(--text-sm)] text-[color:var(--tg-hint)]">
+    <div className="card p-[var(--spacing-md)] lg:p-[var(--spacing-lg)]">
+      <button
+        onClick={onClose}
+        className={[
+          "text-[length:var(--text-sm)] font-semibold text-[color:var(--muted)] active:text-[color:var(--ink)]",
+          inSplit ? "lg:hidden" : "",
+        ].join(" ")}
+      >
         ← Back
       </button>
-      <h2 className="mt-[var(--spacing-sm)] text-[length:var(--text-lg)] font-semibold">
+      <h2 className="mt-[var(--spacing-sm)] text-[length:var(--text-xl)] font-extrabold tracking-[-0.01em] lg:mt-0">
         Order #{order.orderNumber ?? "—"}
       </h2>
-      <div className="text-[length:var(--text-sm)] text-[color:var(--tg-hint)]">
-        order: {order.status} · shipment: {shipment?.status ?? "—"}
+      <div className="mt-1 flex flex-wrap items-center gap-[var(--spacing-xs)] text-[length:var(--text-xs)] text-[color:var(--muted)]">
+        <span className="rounded-[var(--radius-full)] bg-[color:var(--surface-2)] px-2 py-0.5 font-semibold capitalize">{order.status}</span>
+        <span>·</span>
+        <span className="capitalize">shipment: {shipment?.status ?? "—"}</span>
       </div>
+
+      {/* Items */}
+      <ul className="mt-[var(--spacing-md)] flex flex-col gap-[var(--spacing-xs)]">
+        {order.lines.map((l, i) => (
+          <li key={i} className="flex items-center gap-[var(--spacing-sm)]">
+            <ItemThumb url={l.thumb} alt={l.name} />
+            <span className="min-w-0 flex-1 truncate text-[length:var(--text-sm)] font-semibold">{l.name}</span>
+            <span className="tnum shrink-0 text-[length:var(--text-xs)] text-[color:var(--muted)]">× {l.quantity}</span>
+          </li>
+        ))}
+      </ul>
+
       {order.address && (
-        <div className="mt-[var(--spacing-xs)] text-[length:var(--text-sm)]">
+        <div className="mt-[var(--spacing-md)] rounded-[var(--radius-md)] bg-[color:var(--surface-2)] px-[var(--spacing-sm)] py-[var(--spacing-xs)] text-[length:var(--text-sm)]">
           {Object.values(order.address as Record<string, string>).filter(Boolean).join(", ")}
         </div>
       )}
@@ -134,3 +156,14 @@ export function OwnerOrderDispatch({
 
 const inputCls =
   "w-full rounded-[var(--radius-md)] bg-[color:var(--tg-secondary-bg)] px-[var(--spacing-sm)] py-[var(--spacing-2xs)] text-[length:var(--text-md)] outline-none";
+
+function ItemThumb({ url, alt }: { url: string | null; alt: string }) {
+  return (
+    <div className="h-9 w-9 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[color:var(--border)] bg-[color:var(--surface-2)]">
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt={alt} className="h-full w-full object-cover" loading="lazy" />
+      ) : null}
+    </div>
+  );
+}

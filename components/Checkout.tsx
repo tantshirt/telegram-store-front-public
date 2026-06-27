@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useAction } from "convex/react";
+import { useAction, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useCart } from "@/lib/cart";
@@ -19,6 +19,9 @@ export function Checkout() {
 
   const subtotal = items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
   const currency = items[0]?.currency ?? "";
+  // Same Provider-Pack math the server charges — shown up front, no surprises at Stripe.
+  const quote = useQuery(api.products.quote, { subtotal });
+  const total = quote?.total ?? subtotal;
 
   if (items.length === 0) {
     return <section className="py-[var(--spacing-2xl)] text-center text-[color:var(--muted)]">Your cart is empty.</section>;
@@ -73,11 +76,23 @@ export function Checkout() {
         ))}
       </div>
 
-      <div className="card mt-[var(--spacing-md)] flex items-center justify-between p-[var(--spacing-md)]">
-        <span className="text-[length:var(--text-md)] font-bold">Subtotal</span>
-        <span className="tnum text-[length:var(--text-md)] font-extrabold">
-          {formatPrice({ price: subtotal, currency })}
-        </span>
+      <div className="card mt-[var(--spacing-md)] space-y-[var(--spacing-xs)] p-[var(--spacing-md)]">
+        <SummaryRow label="Subtotal" value={formatPrice({ price: subtotal, currency })} />
+        <SummaryRow
+          label="Delivery"
+          value={quote ? formatPrice({ price: quote.deliveryFee, currency }) : "—"}
+          muted={!quote}
+        />
+        {quote?.tax && (
+          <SummaryRow label={quote.tax.label} value={formatPrice({ price: quote.tax.amount, currency })} />
+        )}
+        <div className="my-[var(--spacing-xs)] h-px bg-[color:var(--border)]" />
+        <div className="flex items-center justify-between">
+          <span className="text-[length:var(--text-md)] font-bold">Total</span>
+          <span className="tnum text-[length:var(--text-lg)] font-extrabold">
+            {formatPrice({ price: total, currency })}
+          </span>
+        </div>
       </div>
 
       <p className="mt-[var(--spacing-md)] flex items-center justify-center gap-1.5 text-center text-[length:var(--text-xs)] text-[color:var(--muted)]">
@@ -99,7 +114,7 @@ export function Checkout() {
           <div className="min-w-0">
             <div className="text-[length:var(--text-2xs)] text-[color:var(--faint)]">Total</div>
             <div className="tnum truncate text-[length:var(--text-md)] font-extrabold">
-              {formatPrice({ price: subtotal, currency })}
+              {formatPrice({ price: total, currency })}
             </div>
           </div>
           <button
@@ -116,3 +131,12 @@ export function Checkout() {
 }
 
 const LABELS = { name: "Full name", line1: "Address", city: "City", postcode: "Postcode" } as const;
+
+function SummaryRow({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
+  return (
+    <div className="flex items-center justify-between text-[length:var(--text-sm)]">
+      <span className="text-[color:var(--muted)]">{label}</span>
+      <span className={muted ? "text-[color:var(--faint)]" : "tnum font-semibold text-[color:var(--ink)]"}>{value}</span>
+    </div>
+  );
+}

@@ -1,14 +1,23 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope } from "next/font/google";
+import { Inter, Instrument_Sans } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 import { ConvexClientProvider } from "@/components/ConvexClientProvider";
 import { CartProvider } from "@/lib/cart";
 
-const manrope = Manrope({
+// Editorial type pairing (matches the storefront's reference theme):
+// Instrument Sans for display/headings, Inter for body + UI.
+const inter = Inter({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-manrope",
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+const instrument = Instrument_Sans({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-instrument",
   display: "swap",
 });
 
@@ -28,7 +37,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-theme="dark" className={manrope.variable} suppressHydrationWarning>
+    <html
+      lang="en"
+      data-theme="light"
+      className={`${inter.variable} ${instrument.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         {/* Telegram WebApp bridge — required for Mini App APIs (theme, MainButton, invoice). */}
         <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />

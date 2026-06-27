@@ -24,16 +24,27 @@ export const get = query({
       .query("grants")
       .withIndex("by_order", (q) => q.eq("orderId", args.orderId))
       .first();
+    // Enrich each line with its product name + cover thumbnail for the receipt.
+    // (Display only — prices stay the snapshot taken at order time.)
+    const lines = await Promise.all(
+      order.lines.map(async (l) => {
+        const product = await ctx.db.get(l.productId);
+        return {
+          unitPrice: l.unitPrice,
+          currency: l.currency,
+          quantity: l.quantity,
+          name: product?.name ?? "Item",
+          thumb: product?.coverImage ? await ctx.storage.getUrl(product.coverImage) : null,
+        };
+      }),
+    );
+
     return {
       _id: order._id,
       status: order.status,
       orderNumber: order.orderNumber ?? null,
       grant: grant ? { assetRef: grant.assetRef, status: grant.status } : null,
-      lines: order.lines.map((l) => ({
-        unitPrice: l.unitPrice,
-        currency: l.currency,
-        quantity: l.quantity,
-      })),
+      lines,
       total: order.total,
       currency: order.currency,
       shipment: shipment

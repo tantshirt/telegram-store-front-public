@@ -1,5 +1,6 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
+import { getPack } from "./providerPacks";
 
 /**
  * Catalog reads (FR-2 browse, FR-3 detail+variants, FR-4 search).
@@ -7,6 +8,30 @@ import { v } from "convex/values";
  * Single-Shop per deployment (v1): queries resolve "the" shop internally so the
  * client never needs a shopId. All reactive via Convex `useQuery` (NFR-6, no polling).
  */
+
+/**
+ * Pricing quote for the cart/checkout (FR-22). Runs the active Provider Pack's
+ * delivery + tax rules — the SAME functions createPhysicalOrder uses — so the
+ * preview matches the amount Stripe charges. Delivery is flat per pack today, so
+ * it's known before an address is entered; tax derives from the subtotal.
+ */
+export const quote = query({
+  args: { subtotal: v.number(), address: v.optional(v.any()) },
+  handler: async (ctx, { subtotal, address }) => {
+    const shop = await ctx.db.query("shops").first();
+    if (!shop) return null;
+    const pack = getPack(shop.providerPack);
+    const deliveryFee = pack.deliveryFee((address ?? {}) as Record<string, unknown>);
+    const tax = pack.taxLine(subtotal);
+    return {
+      currency: pack.currency,
+      subtotal,
+      deliveryFee,
+      tax, // { label, amount } | null
+      total: subtotal + deliveryFee + (tax?.amount ?? 0),
+    };
+  },
+});
 
 /** Lightweight shop identity for the storefront hero/header (name + live catalog size). */
 export const shopInfo = query({
@@ -70,7 +95,7 @@ export const listActive = query({
           price: p.price,
           currency: p.currency,
           type: p.type,
-          image: p.images[0] ?? null,
+          image: p.coverImage ? await ctx.storage.getUrl(p.coverImage) : null,
           stock,
         };
       }),
@@ -108,6 +133,15 @@ export const getProduct = query({
       }),
     );
 
+    // Resolve storage ids → signed URLs: cover first, then the gallery (order preserved).
+    const imageIds = [
+      ...(product.coverImage ? [product.coverImage] : []),
+      ...product.galleryImages,
+    ];
+    const images = (
+      await Promise.all(imageIds.map((id) => ctx.storage.getUrl(id)))
+    ).filter((u): u is string => u !== null);
+
     return {
       _id: product._id,
       name: product.name,
@@ -115,7 +149,7 @@ export const getProduct = query({
       type: product.type,
       price: product.price,
       currency: product.currency,
-      images: product.images,
+      images,
       variants: withAvailability,
     };
   },

@@ -69,6 +69,59 @@ describe("FR-18 / NFR-5 — owner catalog CRUD + audit", () => {
   });
 });
 
+describe("product imagery — Convex File Storage", () => {
+  test("generateProductUploadUrl mints a URL for an owner and rejects bogus tokens", async () => {
+    const t = convexTest(schema, modules);
+    const { token } = await setupOwner(t);
+    const url = await t.mutation(api.owner.generateProductUploadUrl, { token });
+    expect(typeof url).toBe("string");
+    expect(url.length).toBeGreaterThan(0);
+    await expect(
+      t.mutation(api.owner.generateProductUploadUrl, { token: "bogus" }),
+    ).rejects.toThrow();
+  });
+
+  test("updateProduct deletes storage blobs dropped from cover/gallery", async () => {
+    const t = convexTest(schema, modules);
+    const { shopId, token } = await setupOwner(t);
+
+    // Stand up a product with a cover + two gallery blobs in storage.
+    const { productId, cover, keep, drop } = await t.run(async (ctx) => {
+      const cover = await ctx.storage.store(new Blob(["cover"]));
+      const keep = await ctx.storage.store(new Blob(["keep"]));
+      const drop = await ctx.storage.store(new Blob(["drop"]));
+      const productId = await ctx.db.insert("products", {
+        shopId,
+        name: "Tee",
+        description: "d",
+        type: "physical",
+        price: 10,
+        currency: "USD",
+        coverImage: cover,
+        galleryImages: [keep, drop],
+        isActive: true,
+      });
+      return { productId, cover, keep, drop };
+    });
+
+    // Drop `drop` from the gallery; keep the cover and `keep`.
+    await t.mutation(api.owner.updateProduct, {
+      token,
+      productId,
+      coverImage: cover,
+      galleryImages: [keep],
+    });
+
+    await t.run(async (ctx) => {
+      expect(await ctx.db.system.get(drop)).toBeNull(); // orphan cleaned up
+      expect(await ctx.db.system.get(cover)).not.toBeNull(); // still referenced
+      expect(await ctx.db.system.get(keep)).not.toBeNull();
+      const product = await ctx.db.get(productId);
+      expect(product?.galleryImages).toEqual([keep]);
+    });
+  });
+});
+
 describe("NFR-8 — owner login rate limit", () => {
   test("blocks after the max attempts within the window", async () => {
     const t = convexTest(schema, modules);

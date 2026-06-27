@@ -46,51 +46,105 @@
   --radius-xl: 22px;
   --radius-full: 999px;
 
-  --font-sans: var(--font-manrope), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-instrument), var(--font-inter), system-ui, sans-serif;
 
   /* motion */
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* ── Brand palette — DARK is the default (Phantom-grade graphite) ─────────── */
+/*
+  Brand palette — LIGHT editorial is the default (warm paper + near-black ink +
+  signature forest green #214433). Dark is opt-in (Telegram dark signal). To
+  re-brand, change --accent below; every surface/button/badge derives from it.
+*/
+
+/* ── LIGHT — warm editorial paper, forest-green brand (DEFAULT) ───────────── */
 :root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #faf8f5;          /* warm paper */
+  --bg-elev: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f1eee9;   /* warm light fill (inputs, secondary) */
+  --border: rgb(8 10 16 / 0.10);
+  --border-strong: rgb(8 10 16 / 0.16);
+
+  --ink: #080a10;         /* near-black, faintly cool */
+  --muted: #6c6c70;
+  --faint: #9a9a9e;
+
+  /* signature: deep forest green. green = go / buy / money. */
+  --accent: #214433;
+  --accent-strong: #1a3628;
+  --accent-ink: #ffffff;
+  --accent-soft: rgb(33 68 51 / 0.10);
+  --accent-glow: rgb(33 68 51 / 0.22);
+
+  /* in-stock / paid green, decoupled from the (also-green) brand accent. */
+  --success: #1f7a4d;
+  --warning: #b4791a;
+  --warning-soft: rgb(180 121 26 / 0.14);
+  --danger: #d13648;      /* matches the reference theme's sale red */
+  --danger-soft: rgb(209 54 72 / 0.12);
+
+  --shadow-soft: 0 1px 2px rgb(8 10 16 / 0.04), 0 18px 40px -28px rgb(8 10 16 / 0.22);
+  --shadow-pop: 0 18px 44px -24px var(--accent-glow);
+
+  /* whisper-quiet auras — editorial stays clean, not glowy. */
+  --aura-1: rgb(33 68 51 / 0.05);
+  --aura-2: rgb(209 54 72 / 0.035);
+
+  /* Compatibility aliases — legacy components reference --tg-*; they resolve to
+     the brand, so untouched screens upgrade for free. */
+  --tg-bg: var(--bg);
+  --tg-text: var(--ink);
+  --tg-hint: var(--muted);
+  --tg-link: var(--accent);
+  --tg-accent: var(--accent);
+  --tg-accent-text: var(--accent-ink);
+  --tg-secondary-bg: var(--surface-2);
+  --tg-destructive: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-error: var(--danger);
+}
+
+/* ── DARK — editorial graphite, forest-green accent lifted for legibility ──── */
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: oklch(0.165 0.012 256);
-  --bg-elev: oklch(0.205 0.014 256);
-  --surface: oklch(0.222 0.015 256);
-  --surface-2: oklch(0.262 0.016 256);
-  --border: oklch(1 0 0 / 0.09);
-  --border-strong: oklch(1 0 0 / 0.16);
+  --bg: #0c0e0d;
+  --bg-elev: #131614;
+  --surface: #181b19;
+  --surface-2: #21241f;
+  --border: rgb(255 255 255 / 0.10);
+  --border-strong: rgb(255 255 255 / 0.18);
 
-  --ink: oklch(0.975 0.004 256);
-  --muted: oklch(0.722 0.014 256);
-  --faint: oklch(0.55 0.014 256);
+  --ink: #f4f3ef;
+  --muted: #a8a9a2;
+  --faint: #74766e;
 
-  /* signature: emerald-mint. green = go / buy / money. */
-  --accent: oklch(0.82 0.155 164);
-  --accent-strong: oklch(0.76 0.16 164);
-  --accent-ink: oklch(0.19 0.03 164);
-  --accent-soft: oklch(0.82 0.155 164 / 0.14);
-  --accent-glow: oklch(0.82 0.155 164 / 0.32);
+  --accent: #57b083;
+  --accent-strong: #439a6f;
+  --accent-ink: #06140d;
+  --accent-soft: rgb(87 176 131 / 0.16);
+  --accent-glow: rgb(87 176 131 / 0.30);
 
-  --success: oklch(0.82 0.155 164);
-  --warning: oklch(0.83 0.15 82);
-  --warning-soft: oklch(0.83 0.15 82 / 0.16);
-  --danger: oklch(0.7 0.18 22);
-  --danger-soft: oklch(0.7 0.18 22 / 0.16);
+  --success: #57b083;
+  --warning: #e0b15a;
+  --warning-soft: rgb(224 177 90 / 0.16);
+  --danger: #e5616f;
+  --danger-soft: rgb(229 97 111 / 0.18);
 
-  --shadow-soft: 0 1px 0 0 oklch(1 0 0 / 0.04) inset, 0 12px 30px -18px oklch(0 0 0 / 0.8);
+  --shadow-soft: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 14px 34px -20px rgb(0 0 0 / 0.85);
   --shadow-pop: 0 18px 50px -24px var(--accent-glow);
 
-  /* aura tints for the page backdrop */
-  --aura-1: oklch(0.82 0.155 164 / 0.16);
-  --aura-2: oklch(0.7 0.13 210 / 0.12);
+  --aura-1: rgb(87 176 131 / 0.12);
+  --aura-2: rgb(48 39 51 / 0.20);
 
-  /* Compatibility aliases — legacy components reference --tg-*; they now
-     resolve to the brand, so untouched screens upgrade for free. */
   --tg-bg: var(--bg);
   --tg-text: var(--ink);
   --tg-hint: var(--muted);
@@ -98,52 +152,6 @@
   --tg-accent: var(--accent);
   --tg-accent-text: var(--accent-ink);
   --tg-secondary-bg: var(--surface);
-  --tg-destructive: var(--danger);
-  --color-success: var(--success);
-  --color-warning: var(--warning);
-  --color-error: var(--danger);
-}
-
-/* ── LIGHT — true cool off-white, never cream ────────────────────────────── */
-[data-theme="light"] {
-  color-scheme: light;
-
-  --bg: oklch(0.985 0.003 256);
-  --bg-elev: oklch(1 0 0);
-  --surface: oklch(1 0 0);
-  --surface-2: oklch(0.965 0.005 256);
-  --border: oklch(0.2 0.02 256 / 0.1);
-  --border-strong: oklch(0.2 0.02 256 / 0.18);
-
-  --ink: oklch(0.23 0.022 262);
-  --muted: oklch(0.5 0.018 262);
-  --faint: oklch(0.62 0.016 262);
-
-  --accent: oklch(0.78 0.16 164);
-  --accent-strong: oklch(0.72 0.165 164);
-  --accent-ink: oklch(0.21 0.04 164);
-  --accent-soft: oklch(0.78 0.16 164 / 0.16);
-  --accent-glow: oklch(0.78 0.16 164 / 0.35);
-
-  --success: oklch(0.66 0.16 162);
-  --warning: oklch(0.7 0.15 70);
-  --warning-soft: oklch(0.7 0.15 70 / 0.16);
-  --danger: oklch(0.6 0.2 25);
-  --danger-soft: oklch(0.6 0.2 25 / 0.12);
-
-  --shadow-soft: 0 1px 2px oklch(0.2 0.02 262 / 0.06), 0 12px 28px -20px oklch(0.2 0.02 262 / 0.35);
-  --shadow-pop: 0 18px 44px -24px var(--accent-glow);
-
-  --aura-1: oklch(0.78 0.16 164 / 0.14);
-  --aura-2: oklch(0.7 0.13 210 / 0.1);
-
-  --tg-bg: var(--bg);
-  --tg-text: var(--ink);
-  --tg-hint: var(--muted);
-  --tg-link: var(--accent-strong);
-  --tg-accent: var(--accent);
-  --tg-accent-text: var(--accent-ink);
-  --tg-secondary-bg: var(--surface-2);
   --tg-destructive: var(--danger);
   --color-success: var(--success);
   --color-warning: var(--warning);
@@ -158,6 +166,15 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overscroll-behavior-y: none;
+}
+
+/* Editorial display type for headings (Instrument Sans) — tight, contemporary. */
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
 }
 
 /* numerals line up everywhere money is shown */
@@ -199,9 +216,9 @@ body {
 }
 
 .glass {
-  background: color-mix(in oklch, var(--bg) 72%, transparent);
-  backdrop-filter: saturate(1.4) blur(16px);
-  -webkit-backdrop-filter: saturate(1.4) blur(16px);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: saturate(1.2) blur(16px);
+  -webkit-backdrop-filter: saturate(1.2) blur(16px);
   border-bottom: 1px solid var(--border);
 }
 
@@ -209,8 +226,8 @@ body {
   background: linear-gradient(180deg, var(--accent), var(--accent-strong));
   color: var(--accent-ink);
   border-radius: var(--radius-md);
-  font-weight: 700;
-  box-shadow: 0 10px 26px -14px var(--accent-glow);
+  font-weight: 600;
+  box-shadow: 0 8px 20px -14px var(--accent-glow);
   transition:
     transform 0.18s var(--ease-out-quint),
     filter 0.18s var(--ease-out-quint),

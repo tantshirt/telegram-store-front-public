@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
 import schema from "./schema";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
 vi.mock("./stripe", () => ({
@@ -18,7 +18,7 @@ async function setupPhysical(t: ReturnType<typeof convexTest>, inventory: number
     const shopId = await ctx.db.insert("shops", { name: "S", currency: "USD", providerPack: "generic" });
     await ctx.db.insert("counters", { shopId, name: "order_number", value: 1000 });
     const productId = await ctx.db.insert("products", {
-      shopId, name: "Pin", description: "d", type: "physical", price: 10, currency: "USD", images: [], isActive: true,
+      shopId, name: "Pin", description: "d", type: "physical", price: 10, currency: "USD", galleryImages: [], isActive: true,
     });
     const variantId = await ctx.db.insert("variants", { productId, name: "Standard", priceDelta: 0, inventory });
     return { shopId, productId, variantId };
@@ -37,6 +37,29 @@ const countActive = (t: ReturnType<typeof convexTest>, variantId: Id<"variants">
     const r = await ctx.db.query("reservations").collect();
     return r.filter((x) => x.variantId === variantId && x.status === "active").length;
   });
+
+describe("FR-22 — pricing quote matches the order total", () => {
+  test("generic pack: flat delivery, no tax; quote.total == createPhysicalOrder total", async () => {
+    const t = convexTest(schema, modules);
+    const { productId, variantId } = await setupPhysical(t, 5); // price 10, qty 2 → subtotal 20
+
+    const q = await t.query(api.products.quote, { subtotal: 20 });
+    expect(q).toMatchObject({ deliveryFee: 3, tax: null, total: 23 });
+
+    const created = await t.mutation(
+      internal.physical.createPhysicalOrder,
+      order(productId, variantId, "n1", 2),
+    );
+    expect(created.total).toBe(q!.total); // preview is exact, not an estimate
+  });
+
+  test("sea pack: 40 delivery + VAT 7% line", async () => {
+    const t = convexTest(schema, modules);
+    await t.run((ctx) => ctx.db.insert("shops", { name: "S", currency: "THB", providerPack: "sea" }));
+    const q = await t.query(api.products.quote, { subtotal: 100 });
+    expect(q).toMatchObject({ deliveryFee: 40, tax: { label: "VAT 7%", amount: 7 }, total: 147 });
+  });
+});
 
 describe("NFR-2 / FR-9 — anti-oversell reservations", () => {
   test("two concurrent checkouts for the last unit: exactly one succeeds", async () => {

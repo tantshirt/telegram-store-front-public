@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { OwnerLogin } from "./OwnerLogin";
-import { OwnerDashboard } from "./OwnerDashboard";
+import { OwnerShell } from "./OwnerShell";
 
 const TOKEN_KEY = "tsf_owner";
 
@@ -31,5 +31,5 @@ export function OwnerApp() {
 
   if (!ready) return null;
   if (!token) return <OwnerLogin onAuthed={onAuthed} />;
-  return <OwnerDashboard token={token} onSignOut={signOut} />;
+  return <OwnerShell token={token} onSignOut={signOut} />;
 }

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import { ProductImageManager, type ImageValue } from "./ProductImageManager";
 
 export interface OwnerProduct {
   _id: string;
@@ -13,14 +14,30 @@ export interface OwnerProduct {
   price: number;
   currency: string;
   isActive: boolean;
-  images: string[];
+  coverImage: string | null;
+  galleryImages: string[];
+  coverUrl: string | null;
+  galleryUrls: string[];
   digitalAsset: string | null;
   variants: { _id: string; name: string; priceDelta: number; inventory: number }[];
 }
 
+/** Build the editor's working image state from a saved product's resolved urls. */
+function initialImages(product: OwnerProduct | null): ImageValue {
+  if (!product) return { cover: null, gallery: [] };
+  const cover =
+    product.coverImage && product.coverUrl
+      ? { id: product.coverImage, url: product.coverUrl }
+      : null;
+  const gallery = product.galleryImages
+    .map((id, i) => ({ id, url: product.galleryUrls[i] }))
+    .filter((g): g is { id: string; url: string } => Boolean(g.url));
+  return { cover, gallery };
+}
+
 /**
  * Product editor (page 5.2). Create mode (no product) or edit mode (existing product).
- * Images are added by URL in v1; presigned R2 upload is a later enhancement.
+ * Photos upload to Convex File Storage via ProductImageManager (cover + gallery).
  * In edit mode, the VariantManager restocks inventory live (FR-2).
  */
 export function OwnerProductEditor({
@@ -34,6 +51,7 @@ export function OwnerProductEditor({
 }) {
   const createProduct = useMutation(api.owner.createProduct);
   const updateProduct = useMutation(api.owner.updateProduct);
+  const deleteUpload = useMutation(api.owner.deleteUpload);
 
   const [name, setName] = useState(product?.name ?? "");
   const [description, setDescription] = useState(product?.description ?? "");
@@ -41,17 +59,44 @@ export function OwnerProductEditor({
   const [price, setPrice] = useState(String(product?.price ?? 50));
   const [currency, setCurrency] = useState(product?.currency ?? "XTR");
   const [inventory, setInventory] = useState("10");
-  const [imageUrl, setImageUrl] = useState("");
+  const [images, setImages] = useState<ImageValue>(() => initialImages(product));
   const [digitalAsset, setDigitalAsset] = useState(product?.digitalAsset ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Every blob uploaded in this editing session. On save we delete any that the
+  // owner removed before persisting; on cancel we delete all of them (nothing saved).
+  const sessionUploads = useRef<Set<string>>(new Set());
+
   const isDigital = (product?.type ?? type) === "digital";
+
+  function currentImageIds(): Set<string> {
+    const ids = new Set<string>();
+    if (images.cover) ids.add(images.cover.id);
+    for (const g of images.gallery) ids.add(g.id);
+    return ids;
+  }
+
+  /** Delete session-uploaded blobs that aren't in `keep` (best-effort cleanup). */
+  async function cleanupUploads(keep: Set<string>) {
+    const orphans = [...sessionUploads.current].filter((id) => !keep.has(id));
+    await Promise.allSettled(
+      orphans.map((id) => deleteUpload({ token, storageId: id as Id<"_storage"> })),
+    );
+  }
+
+  async function close() {
+    // Cancelling persists nothing, so every session upload is an orphan.
+    await cleanupUploads(new Set());
+    onClose();
+  }
 
   async function save() {
     setError(null);
     setBusy(true);
     try {
+      const coverImage = (images.cover?.id ?? null) as Id<"_storage"> | null;
+      const galleryImages = images.gallery.map((g) => g.id as Id<"_storage">);
       if (product) {
         await updateProduct({
           token,
@@ -60,6 +105,8 @@ export function OwnerProductEditor({
           description,
           price: Number(price),
           digitalAsset: isDigital ? digitalAsset : undefined,
+          coverImage,
+          galleryImages,
         });
       } else {
         await createProduct({
@@ -70,10 +117,12 @@ export function OwnerProductEditor({
           price: Number(price),
           currency,
           inventory: type === "physical" ? Number(inventory) : 999999,
-          imageUrl: imageUrl || undefined,
+          coverImage: coverImage ?? undefined,
+          galleryImages,
           digitalAsset: type === "digital" && digitalAsset ? digitalAsset : undefined,
         });
       }
+      await cleanupUploads(currentImageIds());
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save.");
@@ -83,9 +132,9 @@ export function OwnerProductEditor({
   }
 
   return (
-    <section className="pb-[var(--spacing-3xl)] pt-[var(--spacing-md)]">
+    <section className="mx-auto w-full max-w-2xl pb-[var(--spacing-3xl)] pt-[var(--spacing-md)]">
       <button
-        onClick={onClose}
+        onClick={close}
         className="flex items-center gap-1 text-[length:var(--text-sm)] font-semibold text-[color:var(--muted)] active:text-[color:var(--ink)]"
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -152,11 +201,14 @@ export function OwnerProductEditor({
             <input inputMode="numeric" value={inventory} onChange={(e) => setInventory(e.target.value)} className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
           </Field>
         )}
-        {!product && (
-          <Field label="Image URL (optional)">
-            <input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://…" className="field h-11 px-[var(--spacing-sm)] text-[length:var(--text-md)]" />
-          </Field>
-        )}
+        <div className="border-t border-[color:var(--border)] pt-[var(--spacing-md)]">
+          <ProductImageManager
+            token={token}
+            value={images}
+            onChange={setImages}
+            onSessionUpload={(id) => sessionUploads.current.add(id)}
+          />
+        </div>
 
         <button onClick={save} disabled={busy || !name} className="btn-primary h-12 text-[length:var(--text-md)]">
           {busy ? "Saving…" : product ? "Save changes" : "Create product"}

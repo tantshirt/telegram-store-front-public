@@ -6,6 +6,7 @@ import { useAction, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { formatPrice, stockMeta } from "./ProductCard";
+import { ProductGallery } from "./ProductGallery";
 import { getInitDataRaw, openInvoice } from "@/lib/tma";
 import { useCart } from "@/lib/cart";
 import { track } from "@/lib/analytics";
@@ -109,27 +110,16 @@ export function ProductDetail({ productId }: { productId: string }) {
 
   return (
     <section className="pb-[calc(var(--spacing-3xl)+var(--spacing-xl))] pt-[var(--spacing-md)]">
-      <div className="relative aspect-square w-full overflow-hidden rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-[color:var(--surface-2)] shadow-[var(--shadow-soft)]">
-        {product.images[0] ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={product.images[0]}
-            alt={product.name}
-            className={`h-full w-full object-cover ${allOut ? "opacity-50 grayscale" : ""}`}
-          />
-        ) : (
-          <div className="grid h-full w-full place-items-center text-[color:var(--faint)]">
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" aria-hidden>
-              <rect x="3" y="3" width="18" height="18" rx="3" stroke="currentColor" strokeWidth="1.4" />
-              <circle cx="8.5" cy="9" r="1.6" fill="currentColor" />
-              <path d="M21 16l-5-5L5 21" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
-          </div>
-        )}
-        <span className="absolute right-3 top-3 chip border border-[color:var(--border)] bg-[color:color-mix(in_oklch,var(--bg)_60%,transparent)] px-2.5 py-1 text-[length:var(--text-2xs)] font-semibold text-[color:var(--muted)] backdrop-blur-md">
-          {isPhysical ? "Physical" : "Digital"}
-        </span>
-      </div>
+      <ProductGallery
+        images={product.images}
+        alt={product.name}
+        dimmed={allOut}
+        badge={
+          <span className="chip border border-[color:var(--border)] bg-[color:color-mix(in_oklch,var(--bg)_60%,transparent)] px-2.5 py-1 text-[length:var(--text-2xs)] font-semibold text-[color:var(--muted)] backdrop-blur-md">
+            {isPhysical ? "Physical" : "Digital"}
+          </span>
+        }
+      />
 
       <div className="mt-[var(--spacing-lg)] flex items-start justify-between gap-[var(--spacing-md)]">
         <h1 className="text-balance text-[length:var(--text-2xl)] font-extrabold leading-tight tracking-[-0.02em]">

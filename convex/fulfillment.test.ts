@@ -14,7 +14,7 @@ async function setup(t: ReturnType<typeof convexTest>) {
     await ctx.db.insert("ownerSessions", { shopId, token, expiresAt: Date.now() + 60_000 });
     const userId = await ctx.db.insert("users", { telegramId: "42" });
     const productId = await ctx.db.insert("products", {
-      shopId, name: "Pin", description: "d", type: "physical", price: 10, currency: "USD", images: [], isActive: true,
+      shopId, name: "Pin", description: "d", type: "physical", price: 10, currency: "USD", galleryImages: [], isActive: true,
     });
     const orderId = await ctx.db.insert("orders", {
       shopId, userId, status: "paid", orderNumber: 1001,

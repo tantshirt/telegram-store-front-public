@@ -45,8 +45,8 @@ export function getInitDataRaw(): string {
  *
  * A premium storefront owns its palette; it can't inherit whatever theme the
  * user happens to run inside Telegram. So we read only `colorScheme` and flip
- * our own `data-theme` (the Aurora tokens in globals.css do the rest). Outside
- * Telegram we keep the dark default set on <html>.
+ * our own `data-theme` (the editorial tokens in globals.css do the rest). Outside
+ * Telegram we keep the light editorial default set on <html>.
  */
 export function applyTelegramTheme(): void {
   const wa = getWebApp();
