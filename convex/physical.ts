@@ -14,6 +14,7 @@ import { getPack } from "./providerPacks";
  */
 
 export const RESERVATION_TTL_MS = 15 * 60 * 1000;
+const MAX_QUANTITY = 99;
 
 const lineItem = v.object({
   productId: v.id("products"),
@@ -45,6 +46,7 @@ export const createPhysicalOrder = internalMutation({
   handler: async (ctx, args) => {
     const shop = await ctx.db.query("shops").first();
     if (!shop) throw new Error("No shop configured.");
+    if (args.items.length === 0) throw new Error("Your cart is empty.");
     const pack = getPack(shop.providerPack);
     const addressCheck = pack.validateAddress(args.address as Record<string, unknown>);
     if (!addressCheck.ok) throw new Error(addressCheck.reason ?? "Invalid address.");
@@ -60,6 +62,7 @@ export const createPhysicalOrder = internalMutation({
     const lines = [];
     let subtotal = 0;
     for (const item of args.items) {
+      const quantity = assertQuantity(item.quantity);
       const product = await ctx.db.get(item.productId);
       if (!product || !product.isActive) throw new Error("A product in your cart is unavailable.");
       if (product.type !== "physical") throw new Error("On-chain checkout is for physical goods only.");
@@ -67,17 +70,17 @@ export const createPhysicalOrder = internalMutation({
       if (!variant || variant.productId !== item.productId) throw new Error("Invalid variant.");
 
       const available = variant.inventory - (await activeHold(ctx, variant._id));
-      if (available < item.quantity) throw new Error(`Only ${Math.max(0, available)} left of ${product.name}.`);
+      if (available < quantity) throw new Error(`Only ${Math.max(0, available)} left of ${product.name}.`);
 
       const unitPrice = product.price + variant.priceDelta;
-      subtotal += unitPrice * item.quantity;
+      subtotal += unitPrice * quantity;
       lines.push({
         productId: item.productId,
         variantId: item.variantId,
         type: "physical" as const,
         unitPrice,
         currency: product.currency,
-        quantity: item.quantity,
+        quantity,
       });
     }
 
@@ -103,10 +106,11 @@ export const createPhysicalOrder = internalMutation({
     // Place a hold per line covering the payment window.
     const expiresAt = args.paymentExpiresAt ?? Date.now() + RESERVATION_TTL_MS;
     for (const item of args.items) {
+      const quantity = assertQuantity(item.quantity);
       await ctx.db.insert("reservations", {
         variantId: item.variantId,
         orderId,
-        quantity: item.quantity,
+        quantity,
         status: "active",
         expiresAt,
       });
@@ -136,8 +140,14 @@ export const releaseExpiredReservations = internalMutation({
 export async function activeHold(ctx: { db: any }, variantId: Id<"variants">): Promise<number> {
   const holds = await ctx.db
     .query("reservations")
-    .withIndex("by_variant", (q: any) => q.eq("variantId", variantId))
-    .filter((q: any) => q.eq(q.field("status"), "active"))
-    .collect();
+    .withIndex("by_variant_status", (q: any) => q.eq("variantId", variantId).eq("status", "active"))
+    .take(1000);
   return holds.reduce((sum: number, r: { quantity: number }) => sum + r.quantity, 0);
+}
+
+function assertQuantity(quantity: number): number {
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
+    throw new Error(`Quantity must be a whole number from 1 to ${MAX_QUANTITY}.`);
+  }
+  return quantity;
 }

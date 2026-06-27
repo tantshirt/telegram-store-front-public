@@ -4,6 +4,7 @@ import Script from "next/script";
 import "./globals.css";
 import { ConvexClientProvider } from "@/components/ConvexClientProvider";
 import { CartProvider } from "@/lib/cart";
+import { assertEnv } from "@/lib/env";
 
 // Editorial type pairing (matches the storefront's reference theme):
 // Instrument Sans for display/headings, Inter for body + UI.
@@ -36,6 +37,7 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  assertEnv();
   return (
     <html
       lang="en"

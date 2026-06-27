@@ -21,6 +21,7 @@ import * as telegram from "./telegram";
  */
 
 const INITDATA_MAX_AGE_S = 24 * 60 * 60;
+const MAX_QUANTITY = 99;
 
 /** A4 — create a pending order + Stars invoice link. Public (called from the Mini App). */
 export const createStarsInvoice = action({
@@ -80,6 +81,9 @@ export const createPendingOrder = internalMutation({
       // Single-rail: Stars is digital-only (FR-6). Physical goes through Card checkout.
       throw new Error("This item isn't payable with Stars.");
     }
+    if (!product.digitalAsset?.trim()) {
+      throw new Error("This digital product is not ready for sale yet.");
+    }
 
     let unitPrice = product.price;
     if (args.variantId) {
@@ -87,7 +91,7 @@ export const createPendingOrder = internalMutation({
       if (!variant || variant.productId !== args.productId) throw new Error("Invalid variant.");
       unitPrice += variant.priceDelta;
     }
-    const quantity = Math.max(1, Math.floor(args.quantity));
+    const quantity = assertQuantity(args.quantity);
     const total = unitPrice * quantity;
 
     // Upsert the buyer.
@@ -191,6 +195,37 @@ export const fulfillStars = internalMutation({
       return { status: "auto_refunded_mismatch" as const };
     }
 
+    const isDigital = order.lines.every((l) => l.type === "digital");
+    const product = isDigital && order.lines[0] ? await ctx.db.get(order.lines[0].productId) : null;
+    if (isDigital && !product?.digitalAsset?.trim()) {
+      await ctx.db.insert("payments", {
+        orderId: args.orderId,
+        rail: "stars",
+        idempotencyKey,
+        amount: args.amount,
+        currency: args.currency,
+        status: "succeeded",
+      });
+      await ctx.db.patch(args.orderId, { status: "cancelled" });
+      await ctx.scheduler.runAfter(0, internal.payments.autoRefundCharge, {
+        userId: order.userId,
+        chargeId: args.chargeId,
+      });
+      const user = await ctx.db.get(order.userId);
+      if (user) {
+        await ctx.db.insert("notifications", {
+          shopId: order.shopId,
+          userId: order.userId,
+          telegramId: user.telegramId,
+          body: "This digital product is temporarily unavailable. Your payment is being refunded.",
+          status: "queued",
+          attempts: 0,
+          nextAttemptAt: Date.now(),
+        });
+      }
+      return { status: "auto_refunded_missing_asset" as const };
+    }
+
     // (4) Gapless per-Shop order number (FR-11).
     const counter = await ctx.db
       .query("counters")
@@ -211,13 +246,11 @@ export const fulfillStars = internalMutation({
     });
     await ctx.db.patch(args.orderId, { status: "paid", orderNumber });
 
-    const isDigital = order.lines.every((l) => l.type === "digital");
     if (isDigital) {
-      const product = order.lines[0] ? await ctx.db.get(order.lines[0].productId) : null;
       await ctx.db.insert("grants", {
         orderId: args.orderId,
         userId: order.userId,
-        assetRef: product?.digitalAsset ?? "", // the product's digital payload (FR-13)
+        assetRef: product!.digitalAsset!, // checked above; the product's digital payload (FR-13)
         status: "active",
       });
     }
@@ -225,6 +258,7 @@ export const fulfillStars = internalMutation({
     const user = await ctx.db.get(order.userId);
     if (user) {
       await ctx.db.insert("notifications", {
+        shopId: order.shopId,
         userId: order.userId,
         telegramId: user.telegramId,
         body: `Order #${orderNumber} confirmed. Thanks! Reply /paysupport for help.`,
@@ -285,13 +319,19 @@ export const recentOrdersByTelegram = internalQuery({
     const orders = await ctx.db
       .query("orders")
       .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .collect();
+      .order("desc")
+      .take(5);
     return orders
-      .sort((a, b) => b._creationTime - a._creationTime)
-      .slice(0, 5)
       .map((o) => ({ orderNumber: o.orderNumber ?? null, status: o.status }));
   },
 });
+
+function assertQuantity(quantity: number): number {
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
+    throw new Error(`Quantity must be a whole number from 1 to ${MAX_QUANTITY}.`);
+  }
+  return quantity;
+}
 
 export const markPaymentRefunded = internalMutation({
   args: { chargeId: v.string() },

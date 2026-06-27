@@ -10,6 +10,7 @@ import { beginCell } from "@ton/core";
 import { formatPrice } from "./ProductCard";
 import { orderStatusMeta } from "@/lib/orderStatus";
 import { track } from "@/lib/analytics";
+import { useBuyerSession } from "@/lib/buyer";
 
 type TonPayment = {
   address: string | null;
@@ -25,7 +26,8 @@ type TonPayment = {
  * — no refresh (FR-11/FR-12). The confirmation DM is delivered separately via the outbox.
  */
 export function OrderConfirmation({ orderId }: { orderId: string }) {
-  const order = useQuery(api.orders.get, { orderId: orderId as Id<"orders"> });
+  const { token, loading, outsideTelegram } = useBuyerSession();
+  const order = useQuery(api.orders.get, token ? { token, orderId: orderId as Id<"orders"> } : "skip");
   const paidFired = useRef(false);
 
   useEffect(() => {
@@ -37,8 +39,14 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
     }
   }, [order, orderId]);
 
-  if (order === undefined) {
+  if (outsideTelegram) {
+    return <Centered>Open this order from your Telegram bot to view payment and delivery details.</Centered>;
+  }
+  if (loading || order === undefined) {
     return <Centered>Loading…</Centered>;
+  }
+  if (!token) {
+    return <Centered>We couldn&rsquo;t verify your Telegram session. Reopen the store from your bot.</Centered>;
   }
   if (order === null) {
     return <Centered>We couldn&rsquo;t find that order.</Centered>;
@@ -147,9 +155,7 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
           All orders
         </Link>
         <span>·</span>
-        <a href="https://t.me" target="_blank" rel="noreferrer" className="font-semibold text-[color:var(--muted)] active:text-[color:var(--ink)]">
-          Get help
-        </a>
+        <span className="font-semibold text-[color:var(--muted)]">Reply /paysupport in the bot for help</span>
       </div>
     </section>
   );
@@ -400,7 +406,7 @@ function TonAwaiting({ payment, status }: { payment: TonPayment; status: string 
 
       <p className="mt-[var(--spacing-md)] text-center text-[length:var(--text-xs)] text-[color:var(--muted)]">
         Already paid? It confirms automatically — keep this open.{" "}
-        <a href="https://t.me" target="_blank" rel="noreferrer" className="font-semibold underline">Stuck? Get help</a>
+        <span className="font-semibold">Stuck? Reply /paysupport in the bot.</span>
       </p>
     </section>
   );

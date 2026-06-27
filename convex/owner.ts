@@ -33,17 +33,16 @@ export const login = action({
       throw new Error("Owner auth isn't configured. Set OWNER_DASHBOARD_PASS_HASH and OWNER_TOTP_SECRET in the Convex env.");
     }
 
-    const rl = await ctx.runMutation(internal.owner.checkRateLimit, {
-      key: "owner_login",
-      max: LOGIN_MAX,
-      windowMs: LOGIN_WINDOW_MS,
-    });
-    if (!rl.ok) throw new Error("Too many attempts. Wait a few minutes and try again.");
-
     const inputHash = await sha256Hex(args.passcode);
     const passOk = timingSafeEqual(inputHash, passHash.toLowerCase());
     const totpOk = await verifyTOTP(totpSecret, args.totp, Date.now());
     if (!passOk || !totpOk) {
+      const rl = await ctx.runMutation(internal.owner.checkRateLimit, {
+        key: "owner_login",
+        max: LOGIN_MAX,
+        windowMs: LOGIN_WINDOW_MS,
+      });
+      if (!rl.ok) throw new Error("Too many attempts. Wait a few minutes and try again.");
       throw new Error("That passcode or code didn't match. Try again.");
     }
 
@@ -83,6 +82,17 @@ export const createOwnerSession = internalMutation({
       token: args.token,
       expiresAt: args.expiresAt,
     });
+  },
+});
+
+export const revokeOwnerSession = mutation({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const session = await ctx.db
+      .query("ownerSessions")
+      .withIndex("by_token", (q) => q.eq("token", token))
+      .unique();
+    if (session) await ctx.db.delete(session._id);
   },
 });
 
@@ -140,13 +150,13 @@ export const listProducts = query({
     const products = await ctx.db
       .query("products")
       .withIndex("by_shop", (q) => q.eq("shopId", shopId))
-      .collect();
+      .take(500);
     return await Promise.all(
       products.map(async (p) => {
         const variants = await ctx.db
           .query("variants")
           .withIndex("by_product", (q) => q.eq("productId", p._id))
-          .collect();
+          .take(100);
         return {
           _id: p._id,
           name: p.name,
@@ -282,6 +292,9 @@ export const setProductActive = mutation({
     const shopId = await requireOwner(ctx, args.token);
     const product = await ctx.db.get(args.productId);
     if (!product || product.shopId !== shopId) throw new Error("Product not found.");
+    if (args.isActive && product.type === "digital" && !product.digitalAsset?.trim()) {
+      throw new Error("Add a digital access link before activating this product.");
+    }
     await ctx.db.patch(args.productId, { isActive: args.isActive });
     await audit(ctx, shopId, args.isActive ? "product.activate" : "product.deactivate", `product:${args.productId}`);
   },
@@ -347,17 +360,16 @@ export const recentOrders = query({
     const orders = await ctx.db
       .query("orders")
       .withIndex("by_shop", (q) => q.eq("shopId", shopId))
-      .collect();
+      .order("desc")
+      .take(30);
     return orders
-      .sort((a, b) => b._creationTime - a._creationTime)
-      .slice(0, 30)
       .map((o) => ({
         _id: o._id,
         orderNumber: o.orderNumber ?? null,
         status: o.status,
         total: o.total,
         currency: o.currency,
-        rail: o.lines[0]?.type === "digital" ? "stars" : "card",
+        rail: o.lines[0]?.type === "digital" ? "stars" : "ton",
       }));
   },
 });
@@ -370,8 +382,9 @@ export const auditEntries = query({
     const rows = await ctx.db
       .query("auditLog")
       .withIndex("by_shop", (q) => q.eq("shopId", shopId))
-      .collect();
-    return rows.sort((a, b) => b.at - a.at).slice(0, 50).map((a) => ({
+      .order("desc")
+      .take(50);
+    return rows.map((a) => ({
       action: a.action,
       entity: a.entity,
       actor: a.actor,
@@ -384,11 +397,11 @@ export const auditEntries = query({
 export const failedNotifications = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    await requireOwner(ctx, token);
+    const shopId = await requireOwner(ctx, token);
     const rows = await ctx.db
       .query("notifications")
-      .withIndex("by_status_next", (q) => q.eq("status", "failed"))
-      .collect();
+      .withIndex("by_shop_status_next", (q) => q.eq("shopId", shopId).eq("status", "failed"))
+      .take(100);
     return rows.map((n) => ({ _id: n._id, body: n.body, attempts: n.attempts }));
   },
 });
@@ -396,7 +409,9 @@ export const failedNotifications = query({
 export const retryNotification = mutation({
   args: { token: v.string(), notificationId: v.id("notifications") },
   handler: async (ctx, args) => {
-    await requireOwner(ctx, args.token);
+    const shopId = await requireOwner(ctx, args.token);
+    const notification = await ctx.db.get(args.notificationId);
+    if (!notification || notification.shopId !== shopId) throw new Error("Notification not found.");
     await ctx.db.patch(args.notificationId, { status: "queued", attempts: 0, nextAttemptAt: Date.now() });
   },
 });
@@ -416,7 +431,7 @@ export const overview = query({
     const orders = await ctx.db
       .query("orders")
       .withIndex("by_shop", (q) => q.eq("shopId", shopId))
-      .collect();
+      .take(1000);
     const paidStatuses = new Set(["paid", "processing", "shipped", "completed"]);
     let revenue24h = 0;
     let toShip = 0;
@@ -430,26 +445,25 @@ export const overview = query({
     const products = await ctx.db
       .query("products")
       .withIndex("by_shop", (q) => q.eq("shopId", shopId))
-      .collect();
+      .take(500);
     let lowStock = 0;
     for (const p of products) {
       if (p.type !== "physical" || !p.isActive) continue;
       const variants = await ctx.db
         .query("variants")
         .withIndex("by_product", (q) => q.eq("productId", p._id))
-        .collect();
+        .take(100);
       const stock = variants.reduce((s, v) => s + v.inventory, 0);
       if (stock <= (p.lowStockThreshold ?? 5)) lowStock++;
     }
 
-    const unmatched = (await ctx.db.query("tonUnmatchedPayments").collect()).length;
+    const unmatched = (await ctx.db.query("tonUnmatchedPayments").take(1000)).length;
     const audit = await ctx.db
       .query("auditLog")
       .withIndex("by_shop", (q) => q.eq("shopId", shopId))
-      .collect();
+      .order("desc")
+      .take(6);
     const recent = audit
-      .sort((a, b) => b.at - a.at)
-      .slice(0, 6)
       .map((a) => ({ action: a.action, entity: a.entity, at: a.at }));
 
     return {
@@ -476,14 +490,14 @@ export const search = query({
     if (!term) return { products: [], orders: [] };
 
     const products = (
-      await ctx.db.query("products").withIndex("by_shop", (x) => x.eq("shopId", shopId)).collect()
+      await ctx.db.query("products").withIndex("by_shop", (x) => x.eq("shopId", shopId)).take(200)
     )
       .filter((p) => p.name.toLowerCase().includes(term) || (p.sku ?? "").toLowerCase().includes(term))
       .slice(0, 8)
       .map((p) => ({ _id: p._id, name: p.name, type: p.type, isActive: p.isActive }));
 
     const orders = (
-      await ctx.db.query("orders").withIndex("by_shop", (x) => x.eq("shopId", shopId)).collect()
+      await ctx.db.query("orders").withIndex("by_shop", (x) => x.eq("shopId", shopId)).take(500)
     )
       .filter((o) => String(o.orderNumber ?? "").includes(term))
       .slice(0, 8)

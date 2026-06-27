@@ -15,11 +15,10 @@ export const myOrders = query({
     const orders = await ctx.db
       .query("orders")
       .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
+      .order("desc")
+      .take(50);
     return await Promise.all(
       orders
-        .sort((a, b) => b._creationTime - a._creationTime)
-        .slice(0, 50)
         .map(async (o) => {
           const first = o.lines[0];
           const product = first ? await ctx.db.get(first.productId) : null;
@@ -45,14 +44,16 @@ export const myOrders = query({
  *
  * Reactive: the page subscribes to this while the webhook fulfills the order, so it
  * flips from "confirming…" (pending_payment) to "paid" with the order number live —
- * no refresh. v1 returns the order by id (the buyer holds it); owner/cross-user
- * authorization tightens in later slices.
+ * no refresh. The buyer session must own the order; an order id alone is never
+ * enough to read digital grants, payment instructions, or shipment tracking.
  */
 export const get = query({
-  args: { orderId: v.id("orders") },
+  args: { token: v.string(), orderId: v.id("orders") },
   handler: async (ctx, args) => {
+    const userId = await requireBuyer(ctx, args.token);
     const order = await ctx.db.get(args.orderId);
     if (!order) return null;
+    if (order.userId !== userId) return null;
     const shipment = await ctx.db
       .query("shipments")
       .withIndex("by_order", (q) => q.eq("orderId", args.orderId))

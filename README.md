@@ -10,7 +10,7 @@
 
 ## What this is
 
-A production-*shaped* foundation for selling inside Telegram: buyers pay without leaving the chat (**Stars** for digital, hosted **card checkout** for physical) and track fulfillment live; owners manage catalog, dispatch, and refunds. It bakes in the parts that bite in production — payment idempotency, anti-oversell inventory, validated Telegram auth, and reliable notifications.
+A production-*shaped* foundation for selling inside Telegram: buyers pay without leaving the chat (**Stars** for digital, **TON** for physical) and track fulfillment live; owners manage catalog, dispatch, and refunds. It bakes in the parts that bite in production — payment idempotency, anti-oversell inventory, validated Telegram auth, and reliable notifications.
 
 It is *production-shaped, not production-complete* — see [Production readiness](#production-readiness) before taking real money.
 
@@ -18,7 +18,7 @@ It is *production-shaped, not production-complete* — see [Production readiness
 
 ## Tech
 
-Next.js 15 (App Router) · React 19 · Tailwind v4 · **Convex** (reactive backend) · Telegram Mini App (`@telegram-apps/sdk`) · **Bun** (runtime + package manager) · Telegram Stars + Stripe hosted Checkout · Cloudflare R2 · PostHog + Sentry.
+Next.js 15 (App Router) · React 19 · Tailwind v4 · **Convex** (reactive backend) · Telegram Mini App (`@telegram-apps/sdk`) · **Bun** (runtime + package manager) · Telegram Stars + TON Connect · PostHog + Sentry.
 
 **Prerequisites:** [Bun](https://bun.sh) ≥ 1.1, a Telegram account, and `cloudflared` (or `ngrok`) for the dev tunnel. macOS / Linux / WSL2.
 
@@ -70,7 +70,7 @@ Open your bot in Telegram, launch the Mini App, and buy the seeded digital produ
 > - **Mini App URL** (set in BotFather) → your **tunnelled frontend** (Next, `localhost:3000`). This loads the storefront *inside* Telegram.
 > - **Bot webhook** (set via `setWebhook`) → your **Convex `.site` URL**. This receives `pre_checkout_query` + `successful_payment`. It's public, so **no tunnel** is needed for payments.
 
-> **Secrets live in two places:** the Next app only needs the two `NEXT_PUBLIC_CONVEX_*` URLs (auto-written to `.env.local`). The bot token + webhook secret (and any Stripe/R2/analytics keys) live in the **Convex environment** via `bunx convex env set`. Set required Convex secrets before paying, or the webhook/auth will reject with a clear message.
+> **Secrets live in two places:** the Next app only needs the two `NEXT_PUBLIC_CONVEX_*` URLs (auto-written to `.env.local`). The bot token + webhook secret (and any TON/analytics keys) live in the **Convex environment** via `bunx convex env set`. Set required Convex secrets before paying, or the webhook/auth will reject with a clear message.
 
 > 💸 Real Stars cost real money. The seed items are 30/50 ⭐ — for cheap testing, lower a product's `price` to `1` in `convex/seed.ts` (or edit it in the Convex dashboard).
 
@@ -100,7 +100,7 @@ _bmad-output/       PRD + engineering SPEC set (source of truth for correctness 
 ## What's built (v1)
 
 - **Buyer — digital:** browse → pay with **Stars** → instant access (revocable on refund)
-- **Buyer — physical:** cart → **anti-oversell reservation** → **Stripe** card checkout → live order tracking
+- **Buyer — physical:** cart → **anti-oversell reservation** → **TON** checkout → live order tracking
 - **Owner dashboard:** passcode + TOTP auth, catalog CRUD, fulfillment/dispatch, refunds, audit log + outbox retry
 - **Correctness:** exactly-once fulfillment, no oversell, validated `initData`, verified webhooks, transactional notification outbox — all covered by `bun test` (see `convex/*.test.ts`)
 - **Extensible:** Provider Packs + OSS lifecycle (below)
@@ -134,7 +134,7 @@ Set a shop's pack via its `providerPack` field. To add your own, see
 
 Before taking real money you MUST address (deliberately left to you):
 - **Owner authentication** — replace the skeleton passcode + TOTP with a hardened IdP.
-- **Live keys** — your own Stripe / R2 / analytics production credentials.
+- **Live keys** — your own TON / analytics production credentials.
 - **Webhooks** — register production URLs + verify secrets.
 - **Legal/compliance** — consumer-refund, VAT/tax, and data-protection obligations are yours.
 - **Hardening** — production secret storage, rate-limit thresholds, backups.

@@ -119,6 +119,7 @@ export default defineSchema({
     expiresAt: v.number(),
   })
     .index("by_variant", ["variantId"])
+    .index("by_variant_status", ["variantId", "status"])
     .index("by_order", ["orderId"])
     .index("by_status_expiry", ["status", "expiresAt"]),
 
@@ -222,7 +223,7 @@ export default defineSchema({
   grants: defineTable({
     orderId: v.id("orders"),
     userId: v.id("users"),
-    assetRef: v.string(), // R2 key or link
+    assetRef: v.string(), // download/access link
     status: v.union(v.literal("active"), v.literal("revoked")),
   })
     .index("by_order", ["orderId"])
@@ -230,13 +231,16 @@ export default defineSchema({
 
   // Transactional outbox — buyer notifications, drained with retry (FR-19, never fire-and-forget).
   notifications: defineTable({
+    shopId: v.id("shops"),
     userId: v.id("users"),
     telegramId: v.string(),
     body: v.string(),
     status: v.union(v.literal("queued"), v.literal("sent"), v.literal("failed")),
     attempts: v.number(),
     nextAttemptAt: v.number(),
-  }).index("by_status_next", ["status", "nextAttemptAt"]),
+  })
+    .index("by_status_next", ["status", "nextAttemptAt"])
+    .index("by_shop_status_next", ["shopId", "status", "nextAttemptAt"]),
 
   // Audit trail — every sensitive mutation (FR-18, NFR-5).
   auditLog: defineTable({

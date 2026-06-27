@@ -33,6 +33,49 @@ export const quote = query({
   },
 });
 
+const quoteItem = v.object({
+  productId: v.id("products"),
+  variantId: v.id("variants"),
+  quantity: v.number(),
+});
+
+export const quoteCart = query({
+  args: { items: v.array(quoteItem), address: v.optional(v.any()) },
+  handler: async (ctx, { items, address }) => {
+    const shop = await ctx.db.query("shops").first();
+    if (!shop) return null;
+    if (items.length === 0) {
+      const pack = getPack(shop.providerPack);
+      return { currency: pack.currency, subtotal: 0, deliveryFee: 0, tax: null, total: 0 };
+    }
+
+    let subtotal = 0;
+    let currency = shop.currency;
+    for (const item of items) {
+      const quantity = assertQuantity(item.quantity);
+      const product = await ctx.db.get(item.productId);
+      if (!product || !product.isActive || product.shopId !== shop._id || product.type !== "physical") {
+        throw new Error("A product in your cart is unavailable.");
+      }
+      const variant = await ctx.db.get(item.variantId);
+      if (!variant || variant.productId !== product._id) throw new Error("Invalid variant.");
+      currency = product.currency;
+      subtotal += (product.price + variant.priceDelta) * quantity;
+    }
+
+    const pack = getPack(shop.providerPack);
+    const deliveryFee = pack.deliveryFee((address ?? {}) as Record<string, unknown>);
+    const tax = pack.taxLine(subtotal);
+    return {
+      currency,
+      subtotal,
+      deliveryFee,
+      tax,
+      total: subtotal + deliveryFee + (tax?.amount ?? 0),
+    };
+  },
+});
+
 /** Lightweight shop identity for the storefront hero/header (name + live catalog size). */
 export const shopInfo = query({
   args: {},
@@ -42,7 +85,7 @@ export const shopInfo = query({
     const active = await ctx.db
       .query("products")
       .withIndex("by_shop_active", (q) => q.eq("shopId", shop._id).eq("isActive", true))
-      .collect();
+      .take(500);
     return { name: shop.name, currency: shop.currency, productCount: active.length };
   },
 });
@@ -57,7 +100,7 @@ export const listActive = query({
     let products = await ctx.db
       .query("products")
       .withIndex("by_shop_active", (q) => q.eq("shopId", shop._id).eq("isActive", true))
-      .collect();
+      .take(100);
 
     const term = search?.trim().toLowerCase();
     if (term) {
@@ -76,14 +119,13 @@ export const listActive = query({
           const variants = await ctx.db
             .query("variants")
             .withIndex("by_product", (q) => q.eq("productId", p._id))
-            .collect();
+            .take(100);
           let total = 0;
           for (const variant of variants) {
             const active = await ctx.db
               .query("reservations")
-              .withIndex("by_variant", (q) => q.eq("variantId", variant._id))
-              .filter((q) => q.eq(q.field("status"), "active"))
-              .collect();
+              .withIndex("by_variant_status", (q) => q.eq("variantId", variant._id).eq("status", "active"))
+              .take(1000);
             const held = active.reduce((sum, r) => sum + r.quantity, 0);
             total += Math.max(0, variant.inventory - held);
           }
@@ -115,16 +157,15 @@ export const getProduct = query({
     const variants = await ctx.db
       .query("variants")
       .withIndex("by_product", (q) => q.eq("productId", productId))
-      .collect();
+      .take(100);
 
     // availability = inventory − Σ active reservations (FR-3 / FR-9)
     const withAvailability = await Promise.all(
       variants.map(async (variant) => {
         const active = await ctx.db
           .query("reservations")
-          .withIndex("by_variant", (q) => q.eq("variantId", variant._id))
-          .filter((q) => q.eq(q.field("status"), "active"))
-          .collect();
+          .withIndex("by_variant_status", (q) => q.eq("variantId", variant._id).eq("status", "active"))
+          .take(1000);
         const held = active.reduce((sum, r) => sum + r.quantity, 0);
         return {
           _id: variant._id,
@@ -157,3 +198,10 @@ export const getProduct = query({
     };
   },
 });
+
+function assertQuantity(quantity: number): number {
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+    throw new Error("Quantity must be a whole number from 1 to 99.");
+  }
+  return quantity;
+}

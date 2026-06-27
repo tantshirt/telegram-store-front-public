@@ -41,6 +41,7 @@ async function setupShop(t: ReturnType<typeof convexTest>) {
       price: 50,
       currency: "XTR",
       galleryImages: [],
+      digitalAsset: "https://example.com/download",
       isActive: true,
     });
     return { shopId, userId, productId };
@@ -86,6 +87,32 @@ const countNotifications = (t: ReturnType<typeof convexTest>): Promise<number> =
   t.run(async (ctx) => (await ctx.db.query("notifications").collect()).length);
 
 describe("FR-10 / NFR-1 — exactly-once Stars fulfillment", () => {
+  test("active digital products without an asset cannot create a pending order", async () => {
+    const t = convexTest(schema, modules);
+    const { shopId } = await setupShop(t);
+    const productId = await t.run((ctx) =>
+      ctx.db.insert("products", {
+        shopId,
+        name: "Broken Digital",
+        description: "missing asset",
+        type: "digital",
+        price: 10,
+        currency: "XTR",
+        galleryImages: [],
+        isActive: true,
+      }),
+    );
+
+    await expect(
+      t.mutation(internal.payments.createPendingOrder, {
+        telegramId: "42",
+        productId,
+        quantity: 1,
+        nonce: "n-missing",
+      }),
+    ).rejects.toThrow("not ready");
+  });
+
   test("happy path: pending → paid, order #1001, payment + grant + notification once", async () => {
     const t = convexTest(schema, modules);
     const { shopId, userId, productId } = await setupShop(t);

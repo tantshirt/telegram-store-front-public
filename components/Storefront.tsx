@@ -57,7 +57,7 @@ function Hero({ name, count }: { name?: string; count?: number }) {
 
       <p className="mt-[var(--spacing-sm)] max-w-[42ch] text-pretty text-[length:var(--text-sm)] leading-relaxed text-[color:var(--muted)]">
         A curated drop of digital goods and physical picks. Tap, pay with Stars or
-        card, and track every order right here.
+        TON, and track every order right here.
         {typeof count === "number" && count > 0 ? ` ${count} live now.` : ""}
       </p>
     </section>

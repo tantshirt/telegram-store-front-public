@@ -25,6 +25,7 @@ import { activeHold } from "./physical";
 
 const INITDATA_MAX_AGE_S = 24 * 60 * 60;
 const PAYMENT_WINDOW_MS = 15 * 60 * 1000;
+const MAX_QUANTITY = 99;
 
 // ---------------------------------------------------------------------------
 // Checkout — create the on-chain invoice
@@ -46,6 +47,7 @@ export const createTonCheckout = action({
     const botToken = process.env.TELEGRAM_BOT_TOKEN;
     if (!botToken) throw new Error("Server not configured (TELEGRAM_BOT_TOKEN).");
     if (args.items.length === 0) throw new Error("Your cart is empty.");
+    for (const item of args.items) assertQuantity(item.quantity);
 
     const wallet = await ctx.runQuery(internal.ton.shopWallet, {});
     if (!wallet) throw new Error("This shop hasn't set a TON wallet yet. Ask the owner to add one in Settings.");
@@ -156,17 +158,6 @@ export const watch = internalAction({
 
     if (fresh.length === 0) return { processed: 0 };
 
-    // First run (no cursor): seed to the newest seen, don't process historical inbound.
-    if (lastLt === null) {
-      const newest = fresh[fresh.length - 1];
-      await ctx.runMutation(internal.ton.saveCursor, {
-        wallet: state.wallet,
-        lastLt: newest.transaction_id.lt,
-        lastHash: newest.transaction_id.hash,
-      });
-      return { processed: 0 };
-    }
-
     let processed = 0;
     for (const t of fresh) {
       await ctx.runMutation(internal.ton.recordTonPayment, {
@@ -253,7 +244,7 @@ export const recordTonPayment = internalMutation({
       await releaseHolds(ctx, order._id);
       if (order.status !== "expired") await ctx.db.patch(order._id, { status: "expired" });
       await quarantine(ctx, args, "expired");
-      await notify(ctx, order.userId, `Order payment window expired — funds received late. Contact support for a refund.`);
+      await notify(ctx, order.shopId, order.userId, `Order payment window expired — funds received late. Contact support for a refund.`);
       return { status: "late_expired" as const };
     }
 
@@ -263,7 +254,7 @@ export const recordTonPayment = internalMutation({
     if (totalPaid < expected) {
       if (order.status !== "underpaid") await ctx.db.patch(order._id, { status: "underpaid" });
       const shortBy = Number(expected - totalPaid) / 1e9;
-      await notify(ctx, order.userId, `Received ${Number(totalPaid) / 1e9} TON of ${Number(expected) / 1e9}. Send ${shortBy} TON more (same memo) or contact support.`);
+      await notify(ctx, order.shopId, order.userId, `Received ${Number(totalPaid) / 1e9} TON of ${Number(expected) / 1e9}. Send ${shortBy} TON more (same memo) or contact support.`);
       return { status: "underpaid" as const };
     }
 
@@ -286,13 +277,13 @@ export const expireTonOrders = internalMutation({
     const pending = await ctx.db
       .query("orders")
       .withIndex("by_shop_status", (q) => q.eq("shopId", shop._id).eq("status", "pending_payment"))
-      .collect();
+      .take(500);
     let expired = 0;
     for (const o of pending) {
       if (o.paymentExpiresAt && now > o.paymentExpiresAt) {
         await releaseHolds(ctx, o._id);
         await ctx.db.patch(o._id, { status: "expired" });
-        await notify(ctx, o.userId, `Order expired — the payment window passed. Your items were released; order again any time.`);
+        await notify(ctx, o.shopId, o.userId, `Order expired — the payment window passed. Your items were released; order again any time.`);
         expired++;
       }
     }
@@ -324,14 +315,15 @@ async function releaseHolds(ctx: any, orderId: Id<"orders">) {
   const holds = await ctx.db
     .query("reservations")
     .withIndex("by_order", (q: any) => q.eq("orderId", orderId))
-    .collect();
+    .take(100);
   for (const r of holds) if (r.status === "active") await ctx.db.patch(r._id, { status: "released" });
 }
 
-async function notify(ctx: any, userId: Id<"users">, body: string) {
+async function notify(ctx: any, shopId: Id<"shops">, userId: Id<"users">, body: string) {
   const user = await ctx.db.get(userId);
   if (!user) return;
   await ctx.db.insert("notifications", {
+    shopId,
     userId,
     telegramId: user.telegramId,
     body,
@@ -353,7 +345,7 @@ async function commitPaid(ctx: any, orderId: Id<"orders">) {
   const reservations = await ctx.db
     .query("reservations")
     .withIndex("by_order", (q: any) => q.eq("orderId", orderId))
-    .collect();
+    .take(100);
 
   // Re-check every line is still satisfiable (FR-9 fail-safe).
   for (const line of order.lines) {
@@ -389,7 +381,7 @@ async function commitPaid(ctx: any, orderId: Id<"orders">) {
     status: "pending",
     events: [{ status: "paid", at: Date.now() }],
   });
-  await notify(ctx, order.userId, `Order #${orderNumber} confirmed and being prepared. We'll notify you when it ships.`);
+  await notify(ctx, order.shopId, order.userId, `Order #${orderNumber} confirmed and being prepared. We'll notify you when it ships.`);
 
   return { status: "paid" as const, orderNumber };
 }
@@ -397,6 +389,12 @@ async function commitPaid(ctx: any, orderId: Id<"orders">) {
 async function failOversold(ctx: any, orderId: Id<"orders">) {
   await ctx.db.patch(orderId, { status: "cancelled" });
   const order = await ctx.db.get(orderId);
-  if (order) await notify(ctx, order.userId, `Order couldn't be fulfilled — an item sold out before payment confirmed. You'll be refunded.`);
+  if (order) await notify(ctx, order.shopId, order.userId, `Order couldn't be fulfilled — an item sold out before payment confirmed. You'll be refunded.`);
   return { status: "cancelled_oversold" as const };
+}
+
+function assertQuantity(quantity: number): void {
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
+    throw new Error(`Quantity must be a whole number from 1 to ${MAX_QUANTITY}.`);
+  }
 }

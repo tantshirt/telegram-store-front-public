@@ -5,16 +5,18 @@ import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { OwnerHome } from "./OwnerHome";
 import { OwnerCatalog } from "./OwnerCatalog";
+import { OwnerAnalytics } from "./OwnerAnalytics";
 import { OwnerFulfillment } from "./OwnerFulfillment";
 import { OwnerOrders } from "./OwnerOrders";
 import { OwnerActivity } from "./OwnerActivity";
 import { OwnerSettings } from "./OwnerSettings";
 
-type TabKey = "home" | "catalog" | "fulfillment" | "orders" | "activity" | "settings";
+type TabKey = "home" | "catalog" | "analytics" | "fulfillment" | "orders" | "activity" | "settings";
 
 const NAV: { key: TabKey; label: string; hint: string; icon: ReactNode }[] = [
   { key: "home", label: "Home", hint: "Today at a glance", icon: <IconHome /> },
   { key: "catalog", label: "Catalog", hint: "Products, stock & photos", icon: <IconTag /> },
+  { key: "analytics", label: "Analytics", hint: "Earnings & performance", icon: <IconChart /> },
   { key: "fulfillment", label: "Fulfillment", hint: "Ship paid orders", icon: <IconTruck /> },
   { key: "orders", label: "Orders", hint: "History & refunds", icon: <IconReceipt /> },
   { key: "activity", label: "Activity", hint: "Audit & outbox", icon: <IconPulse /> },
@@ -109,6 +111,7 @@ export function OwnerShell({ token, onSignOut }: { token: string; onSignOut: () 
         <main className="mx-auto w-full max-w-[72rem] flex-1 px-[var(--spacing-md)] pb-[calc(72px+env(safe-area-inset-bottom))] pt-[var(--spacing-md)] lg:px-[var(--spacing-xl)] lg:pb-[var(--spacing-3xl)]">
           {tab === "home" && <OwnerHome token={token} onGoto={setTab} />}
           {tab === "catalog" && <OwnerCatalog token={token} />}
+          {tab === "analytics" && <OwnerAnalytics token={token} />}
           {tab === "fulfillment" && <OwnerFulfillment token={token} />}
           {tab === "orders" && <OwnerOrders token={token} />}
           {tab === "activity" && <OwnerActivity token={token} />}
@@ -191,6 +194,14 @@ function IconTag() {
     <>
       <path d="M3 7v5l9 9 7-7-9-9H4a1 1 0 0 0-1 1z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
       <circle cx="7.5" cy="7.5" r="1.4" fill="currentColor" />
+    </>,
+  );
+}
+function IconChart() {
+  return svg(
+    <>
+      <path d="M4 20V4M4 20h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8 16v-4M12 16V8M16 16v-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </>,
   );
 }

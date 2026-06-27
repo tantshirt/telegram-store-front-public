@@ -3,13 +3,11 @@
 import { useEffect, useState } from "react";
 import { authenticate, getInitDataRaw } from "./tma";
 
-const BUYER_TOKEN_KEY = "tsf_buyer";
-
 /**
  * Buyer session for the Mini App. On mount (inside Telegram) it silently validates
- * initData and obtains a session token, cached in sessionStorage and reused so we
- * don't re-auth on every navigation. The token gates reactive buyer queries like
- * `orders.myOrders`. Outside Telegram there's no token — callers show a sign-in hint.
+ * initData and obtains an in-memory session token. The token gates reactive buyer
+ * queries like `orders.myOrders`. Outside Telegram there's no token — callers show
+ * a sign-in hint.
  */
 export function useBuyerSession(): { token: string | null; loading: boolean; outsideTelegram: boolean } {
   const [token, setToken] = useState<string | null>(null);
@@ -25,22 +23,12 @@ export function useBuyerSession(): { token: string | null; loading: boolean; out
       return;
     }
 
-    const cached = sessionStorage.getItem(BUYER_TOKEN_KEY);
-    if (cached) {
-      setToken(cached);
-      setLoading(false);
-      return;
-    }
-
     authenticate()
       .then((res) => {
         if (cancelled) return;
-        sessionStorage.setItem(BUYER_TOKEN_KEY, res.token);
         setToken(res.token);
       })
-      .catch(() => {
-        if (!cancelled) sessionStorage.removeItem(BUYER_TOKEN_KEY);
-      })
+      .catch(() => {})
       .finally(() => {
         if (!cancelled) setLoading(false);
       });

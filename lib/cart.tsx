@@ -28,6 +28,7 @@ interface CartContextValue {
 
 const CartContext = createContext<CartContextValue | null>(null);
 const KEY = "tsf_cart";
+const MAX_QUANTITY = 99;
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
@@ -52,10 +53,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       const existing = prev.find((p) => p.variantId === item.variantId);
       if (existing) {
         return prev.map((p) =>
-          p.variantId === item.variantId ? { ...p, quantity: p.quantity + item.quantity } : p,
+          p.variantId === item.variantId ? { ...p, quantity: Math.min(MAX_QUANTITY, p.quantity + item.quantity) } : p,
         );
       }
-      return [...prev, item];
+      return [...prev, { ...item, quantity: clampQuantity(item.quantity) }];
     });
   }
 
@@ -63,7 +64,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setItems((prev) =>
       qty <= 0
         ? prev.filter((p) => p.variantId !== variantId)
-        : prev.map((p) => (p.variantId === variantId ? { ...p, quantity: qty } : p)),
+        : prev.map((p) => (p.variantId === variantId ? { ...p, quantity: clampQuantity(qty) } : p)),
     );
   }
 
@@ -78,6 +79,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       {children}
     </CartContext.Provider>
   );
+}
+
+function clampQuantity(qty: number): number {
+  return Math.max(1, Math.min(MAX_QUANTITY, Math.floor(qty)));
 }
 
 export function useCart(): CartContextValue {

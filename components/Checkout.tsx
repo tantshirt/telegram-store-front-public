@@ -27,9 +27,17 @@ export function Checkout() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const subtotal = items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
-  const currency = items[0]?.currency ?? "TON";
-  const quote = useQuery(api.products.quote, { subtotal });
+  const localSubtotal = items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
+  const quote = useQuery(api.products.quoteCart, {
+    items: items.map((i) => ({
+      productId: i.productId as Id<"products">,
+      variantId: i.variantId as Id<"variants">,
+      quantity: i.quantity,
+    })),
+    address: form,
+  });
+  const subtotal = quote?.subtotal ?? localSubtotal;
+  const currency = quote?.currency ?? items[0]?.currency ?? "TON";
   const total = quote?.total ?? subtotal;
 
   if (items.length === 0) {

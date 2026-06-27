@@ -24,7 +24,7 @@ export const getRefundInfo = query({
     const payments = await ctx.db
       .query("payments")
       .withIndex("by_order", (q) => q.eq("orderId", orderId))
-      .collect();
+      .take(20);
     const paid = payments.find((p) => p.status === "succeeded");
     const user = await ctx.db.get(order.userId);
 
@@ -79,7 +79,7 @@ export const finalizeRefund = internalMutation({
     const payments = await ctx.db
       .query("payments")
       .withIndex("by_order", (q) => q.eq("orderId", orderId))
-      .collect();
+      .take(20);
     for (const p of payments) {
       if (p.status === "succeeded") await ctx.db.patch(p._id, { status: "refunded" });
     }
@@ -88,7 +88,7 @@ export const finalizeRefund = internalMutation({
     const grants = await ctx.db
       .query("grants")
       .withIndex("by_order", (q) => q.eq("orderId", orderId))
-      .collect();
+      .take(20);
     for (const g of grants) {
       if (g.status === "active") await ctx.db.patch(g._id, { status: "revoked" });
     }
@@ -99,6 +99,7 @@ export const finalizeRefund = internalMutation({
     const user = await ctx.db.get(order.userId);
     if (user) {
       await ctx.db.insert("notifications", {
+        shopId: order.shopId,
         userId: order.userId,
         telegramId: user.telegramId,
         body: `Order #${order.orderNumber ?? ""} was refunded. The funds are on their way back to you.`,

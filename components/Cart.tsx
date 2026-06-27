@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
 import { useCart } from "@/lib/cart";
 import { formatPrice } from "./ProductCard";
 
@@ -11,8 +12,15 @@ import { formatPrice } from "./ProductCard";
 export function Cart() {
   const { items, setQty, remove, subtotal, count } = useCart();
   const router = useRouter();
-  // Live pricing from the active Provider Pack — matches what Stripe will charge.
-  const quote = useQuery(api.products.quote, { subtotal });
+  // Live server pricing from catalog snapshots — matches what checkout will charge.
+  const quote = useQuery(api.products.quoteCart, {
+    items: items.map((i) => ({
+      productId: i.productId as Id<"products">,
+      variantId: i.variantId as Id<"variants">,
+      quantity: i.quantity,
+    })),
+  });
+  const displaySubtotal = quote?.subtotal ?? subtotal;
   const total = quote?.total ?? subtotal;
 
   if (items.length === 0) {
@@ -36,7 +44,7 @@ export function Cart() {
     );
   }
 
-  const currency = items[0].currency;
+  const currency = quote?.currency ?? items[0].currency;
 
   return (
     <section className="pb-[calc(var(--spacing-3xl)+var(--spacing-2xl))] pt-[var(--spacing-md)]">
@@ -76,7 +84,7 @@ export function Cart() {
       </ul>
 
       <div className="card mt-[var(--spacing-lg)] space-y-[var(--spacing-xs)] p-[var(--spacing-md)]">
-        <Row label="Subtotal" value={formatPrice({ price: subtotal, currency })} />
+        <Row label="Subtotal" value={formatPrice({ price: displaySubtotal, currency })} />
         <Row
           label="Delivery"
           value={quote ? formatPrice({ price: quote.deliveryFee, currency }) : "—"}
@@ -96,7 +104,7 @@ export function Cart() {
 
       <p className="mt-[var(--spacing-md)] flex items-center justify-center gap-1.5 text-[length:var(--text-xs)] text-[color:var(--muted)]">
         <span className="chip-dot" style={{ color: "var(--success)" }} />
-        Reserved while you check out — they won&rsquo;t sell out from under you.
+        Stock is reserved when you start checkout.
       </p>
 
       <div className="glass safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-[color:var(--border)]">

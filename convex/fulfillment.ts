@@ -47,11 +47,11 @@ export const queue = query({
     const orders = await ctx.db
       .query("orders")
       .withIndex("by_shop_status", (q) => q.eq("shopId", shopId).eq("status", "paid"))
-      .collect();
+      .take(200);
     const shipped = await ctx.db
       .query("orders")
       .withIndex("by_shop_status", (q) => q.eq("shopId", shopId).eq("status", "shipped"))
-      .collect();
+      .take(200);
 
     const open = [...orders, ...shipped].sort((a, b) => a._creationTime - b._creationTime);
     return open.map((o) => ({
@@ -177,6 +177,7 @@ export const advanceShipment = mutation({
     const user = await ctx.db.get(order.userId);
     if (user) {
       await ctx.db.insert("notifications", {
+        shopId,
         userId: order.userId,
         telegramId: user.telegramId,
         body: `Order #${order.orderNumber ?? ""}: ${args.status.replace(/_/g, " ")}.`,

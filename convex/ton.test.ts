@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import schema from "./schema";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -51,6 +51,30 @@ const pay = (over: Partial<{ txHash: string; lt: string; fromAddress: string; am
 });
 
 describe("TON — exact payment fulfills exactly-once (ungameable)", () => {
+  test("first watcher run processes fresh inbound payments instead of skipping them", async () => {
+    const t = convexTest(schema, modules);
+    const { productId, variantId } = await setupShop(t, 5);
+    const o = await createOrder(t, productId, variantId);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        result: [
+          {
+            transaction_id: { lt: "100", hash: "h-watch" },
+            in_msg: { source: "EQbuyer", value: TEN_TON, message: MEMO },
+          },
+        ],
+      }),
+    } as Response);
+
+    const res = await t.action(internal.ton.watch, {});
+    expect(res).toEqual({ processed: 1 });
+    const ord = await t.run((ctx) => ctx.db.get(o.orderId));
+    expect(ord?.status).toBe("paid");
+    fetchMock.mockRestore();
+  });
+
   test("exact amount + memo → paid, gapless #1001, inventory decremented, shipment, payer recorded", async () => {
     const t = convexTest(schema, modules);
     const { productId, variantId } = await setupShop(t, 5);

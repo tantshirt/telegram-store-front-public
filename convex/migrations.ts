@@ -10,7 +10,7 @@ import { internalMutation } from "./_generated/server";
 export const backfillProductImages = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const products = await ctx.db.query("products").collect();
+    const products = await ctx.db.query("products").take(500);
     let fixed = 0;
     for (const p of products) {
       const hasLegacy = (p as { images?: unknown }).images !== undefined;

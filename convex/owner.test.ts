@@ -49,7 +49,14 @@ describe("FR-18 / NFR-5 — owner catalog CRUD + audit", () => {
     const t = convexTest(schema, modules);
     const { token } = await setupOwner(t);
     const { productId } = await t.mutation(api.owner.createProduct, {
-      token, name: "X", description: "d", type: "digital", price: 1, currency: "XTR", inventory: 1,
+      token,
+      name: "X",
+      description: "d",
+      type: "digital",
+      price: 1,
+      currency: "XTR",
+      inventory: 1,
+      digitalAsset: "https://example.com/file",
     });
 
     await t.mutation(api.owner.setProductActive, {
@@ -62,10 +69,35 @@ describe("FR-18 / NFR-5 — owner catalog CRUD + audit", () => {
     expect(audit.some((a) => a.action === "product.activate")).toBe(true);
   });
 
+  test("digital products cannot be activated without a digital asset", async () => {
+    const t = convexTest(schema, modules);
+    const { token } = await setupOwner(t);
+    const { productId } = await t.mutation(api.owner.createProduct, {
+      token, name: "X", description: "d", type: "digital", price: 1, currency: "XTR", inventory: 1,
+    });
+
+    await expect(
+      t.mutation(api.owner.setProductActive, {
+        token,
+        productId: productId as Id<"products">,
+        isActive: true,
+      }),
+    ).rejects.toThrow("digital access");
+  });
+
   test("owner functions reject an invalid/expired session token", async () => {
     const t = convexTest(schema, modules);
     await setupOwner(t);
     await expect(t.query(api.owner.listProducts, { token: "bogus" })).rejects.toThrow();
+  });
+
+  test("revokeOwnerSession invalidates the current owner token", async () => {
+    const t = convexTest(schema, modules);
+    const { token } = await setupOwner(t);
+
+    await t.mutation(api.owner.revokeOwnerSession, { token });
+
+    await expect(t.query(api.owner.listProducts, { token })).rejects.toThrow();
   });
 });
 

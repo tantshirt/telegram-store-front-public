@@ -38,6 +38,10 @@ describe("FR-22 — pricing quote matches the order total", () => {
 
     const q = await t.query(api.products.quote, { subtotal: 20 });
     expect(q).toMatchObject({ deliveryFee: 3, tax: null, total: 23 });
+    const cartQuote = await t.query(api.products.quoteCart, {
+      items: [{ productId, variantId, quantity: 2 }],
+    });
+    expect(cartQuote).toMatchObject({ subtotal: 20, deliveryFee: 3, tax: null, total: 23 });
 
     const created = await t.mutation(
       internal.physical.createPhysicalOrder,
@@ -55,6 +59,19 @@ describe("FR-22 — pricing quote matches the order total", () => {
 });
 
 describe("NFR-2 / FR-9 — anti-oversell reservations", () => {
+  test("rejects invalid quantities before creating an order or reservation", async () => {
+    const t = convexTest(schema, modules);
+    const { productId, variantId } = await setupPhysical(t, 5);
+
+    await expect(
+      t.mutation(internal.physical.createPhysicalOrder, order(productId, variantId, "bad", -1)),
+    ).rejects.toThrow("Quantity");
+
+    const orders = await t.run((ctx) => ctx.db.query("orders").collect());
+    expect(orders).toHaveLength(0);
+    expect(await countActive(t, variantId)).toBe(0);
+  });
+
   test("two concurrent checkouts for the last unit: exactly one succeeds", async () => {
     const t = convexTest(schema, modules);
     const { productId, variantId } = await setupPhysical(t, 1);

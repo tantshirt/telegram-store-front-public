@@ -1,31 +1,30 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useMutation } from "convex/react";
+import { api } from "@convex/_generated/api";
 import { OwnerLogin } from "./OwnerLogin";
 import { OwnerShell } from "./OwnerShell";
 
-const TOKEN_KEY = "tsf_owner";
-
 /**
  * Owner dashboard shell (pages 4.1 → 5.x). Holds the owner-session token in
- * sessionStorage (skeleton — replace with a hardened session/IdP for production, §10.1)
- * and passes it to owner functions. Shows the login gate until authenticated.
+ * memory only (skeleton — replace with a hardened session/IdP for production,
+ * §10.1) and passes it to owner functions. Shows the login gate until authenticated.
  */
 export function OwnerApp() {
   const [token, setToken] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const revoke = useMutation(api.owner.revokeOwnerSession);
 
   useEffect(() => {
-    setToken(sessionStorage.getItem(TOKEN_KEY));
     setReady(true);
   }, []);
 
   function onAuthed(t: string) {
-    sessionStorage.setItem(TOKEN_KEY, t);
     setToken(t);
   }
   function signOut() {
-    sessionStorage.removeItem(TOKEN_KEY);
+    if (token) void revoke({ token }).catch(() => {});
     setToken(null);
   }
 
