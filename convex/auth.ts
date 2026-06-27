@@ -1,4 +1,6 @@
 import { httpAction, mutation, query } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { api } from "./_generated/api";
 import { v } from "convex/values";
 import { validateInitData, InitDataError } from "./initData";
@@ -105,6 +107,22 @@ export const upsertUserAndSession = mutation({
     return { user };
   },
 });
+
+/**
+ * Resolve a buyer session token → the buyer's userId. Throws if missing/expired.
+ * The buyer mirror of `requireOwner` (convex/owner.ts) — gates reactive buyer
+ * queries like `orders.myOrders` so the Mini App can show a real order history.
+ */
+export async function requireBuyer(ctx: QueryCtx | MutationCtx, token: string): Promise<Id<"users">> {
+  const session = await ctx.db
+    .query("sessions")
+    .withIndex("by_token", (q) => q.eq("token", token))
+    .unique();
+  if (!session || session.expiresAt < Date.now()) {
+    throw new Error("Your session expired — reopen the store from Telegram.");
+  }
+  return session.userId;
+}
 
 /** Resolve a session token to its user, or null if missing/expired. Used to gate authed calls. */
 export const getSession = query({

@@ -54,7 +54,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const res = NextResponse.json({ user: data.user, expiresAt: data.expiresAt });
+  // Return the session token in the body too (not only the HttpOnly cookie) so the
+  // Mini App can carry it to reactive Convex queries like orders.myOrders. This is
+  // the buyer mirror of the owner token kept in sessionStorage.
+  const res = NextResponse.json({ user: data.user, expiresAt: data.expiresAt, token: data.token });
   res.cookies.set(SESSION_COOKIE, data.token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

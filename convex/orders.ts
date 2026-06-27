@@ -1,5 +1,44 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireBuyer } from "./auth";
+
+/**
+ * The buyer's own order history (My Orders) — newest first, authenticated by the
+ * buyer's session token (see requireBuyer). Each row carries enough to render a
+ * rich list without a second fetch: status, number, total, a cover thumbnail +
+ * title, item count, and whether it's digital. Reactive — tracking updates live.
+ */
+export const myOrders = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const userId = await requireBuyer(ctx, token);
+    const orders = await ctx.db
+      .query("orders")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    return await Promise.all(
+      orders
+        .sort((a, b) => b._creationTime - a._creationTime)
+        .slice(0, 50)
+        .map(async (o) => {
+          const first = o.lines[0];
+          const product = first ? await ctx.db.get(first.productId) : null;
+          return {
+            _id: o._id,
+            orderNumber: o.orderNumber ?? null,
+            status: o.status,
+            total: o.total,
+            currency: o.currency,
+            createdAt: o._creationTime,
+            title: product?.name ?? "Order",
+            thumb: product?.coverImage ? await ctx.storage.getUrl(product.coverImage) : null,
+            itemCount: o.lines.reduce((s, l) => s + l.quantity, 0),
+            isDigital: o.lines.every((l) => l.type === "digital"),
+          };
+        }),
+    );
+  },
+});
 
 /**
  * Order read for the confirmation/proof page (B5, pages 1.4 / 2.4).

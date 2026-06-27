@@ -65,6 +65,7 @@ export interface AuthedUser {
 export interface AuthResult {
   user: AuthedUser;
   expiresAt: number;
+  token: string;
 }
 
 /**

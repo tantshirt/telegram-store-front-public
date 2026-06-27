@@ -91,28 +91,40 @@ function StoreHeader({ showBack }: { showBack: boolean }) {
           </Link>
         </div>
 
-        <Link
-          href="/cart"
-          aria-label={`Cart, ${count} ${count === 1 ? "item" : "items"}`}
-          className="relative flex h-10 w-10 items-center justify-center rounded-[var(--radius-full)] bg-[color:var(--surface-2)] text-[color:var(--ink)] transition active:scale-95"
-        >
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden>
-            <path
-              d="M6 7h13l-1.2 8.4a2 2 0 0 1-2 1.6H9.2a2 2 0 0 1-2-1.6L6 7zM6 7L5.2 4H3"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle cx="9.5" cy="20" r="1.3" fill="currentColor" />
-            <circle cx="16.5" cy="20" r="1.3" fill="currentColor" />
-          </svg>
-          {count > 0 && (
-            <span className="tnum absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-[var(--radius-full)] bg-[color:var(--accent)] px-1 text-[length:var(--text-3xs)] font-bold text-[color:var(--accent-ink)]">
-              {count}
-            </span>
-          )}
-        </Link>
+        <div className="flex items-center gap-[var(--spacing-xs)]">
+          <Link
+            href="/orders"
+            aria-label="My orders"
+            className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-full)] bg-[color:var(--surface-2)] text-[color:var(--ink)] transition active:scale-95"
+          >
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+              <path d="M9 8h6M9 12h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+            </svg>
+          </Link>
+          <Link
+            href="/cart"
+            aria-label={`Cart, ${count} ${count === 1 ? "item" : "items"}`}
+            className="relative flex h-10 w-10 items-center justify-center rounded-[var(--radius-full)] bg-[color:var(--surface-2)] text-[color:var(--ink)] transition active:scale-95"
+          >
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path
+                d="M6 7h13l-1.2 8.4a2 2 0 0 1-2 1.6H9.2a2 2 0 0 1-2-1.6L6 7zM6 7L5.2 4H3"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="9.5" cy="20" r="1.3" fill="currentColor" />
+              <circle cx="16.5" cy="20" r="1.3" fill="currentColor" />
+            </svg>
+            {count > 0 && (
+              <span className="tnum absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-[var(--radius-full)] bg-[color:var(--accent)] px-1 text-[length:var(--text-3xs)] font-bold text-[color:var(--accent-ink)]">
+                {count}
+              </span>
+            )}
+          </Link>
+        </div>
       </div>
     </header>
   );

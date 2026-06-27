@@ -4,7 +4,9 @@ import { useEffect, useRef } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import Link from "next/link";
 import { formatPrice } from "./ProductCard";
+import { orderStatusMeta } from "@/lib/orderStatus";
 import { track } from "@/lib/analytics";
 
 /**
@@ -52,17 +54,28 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
     );
   }
 
-  const paid = order.status === "paid" || order.status === "completed" || order.status === "processing";
+  const paid = order.status === "paid" || order.status === "completed" || order.status === "processing" || order.status === "shipped";
   const refunded = order.status === "refunded";
+  const meta = orderStatusMeta(order.status);
 
   return (
-    <section className="pb-[var(--spacing-3xl)] pt-[var(--spacing-xl)]">
-      <div className="flex flex-col items-center text-center">
+    <section className="pb-[var(--spacing-3xl)] pt-[var(--spacing-md)]">
+      <Link
+        href="/orders"
+        className="flex items-center gap-1 text-[length:var(--text-sm)] font-semibold text-[color:var(--muted)] active:text-[color:var(--ink)]"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+          <path d="M15 18l-6-6 6-6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        My orders
+      </Link>
+
+      <div className="mt-[var(--spacing-lg)] flex flex-col items-center text-center">
         <span
           className="grid h-16 w-16 place-items-center rounded-[var(--radius-full)] shadow-[var(--shadow-soft)]"
           style={{
-            background: refunded ? "var(--surface)" : "var(--accent-soft)",
-            color: refunded ? "var(--faint)" : "var(--success)",
+            background: paid ? "var(--accent-soft)" : "var(--surface)",
+            color: paid ? "var(--success)" : meta.color,
           }}
         >
           {paid ? (
@@ -70,11 +83,11 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
               <path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           ) : (
-            <span className="text-[length:var(--text-lg)] font-bold">↺</span>
+            <span className="text-[length:var(--text-2xl)]">{meta.emoji}</span>
           )}
         </span>
         <h1 className="mt-[var(--spacing-md)] text-[length:var(--text-2xl)] font-extrabold tracking-[-0.02em]">
-          {paid ? "Payment confirmed" : refunded ? "Refunded" : order.status}
+          {paid ? "Payment confirmed" : meta.label}
         </h1>
         {order.orderNumber !== null && (
           <div className="tnum mt-1 rounded-[var(--radius-full)] bg-[color:var(--surface)] px-[var(--spacing-sm)] py-1 text-[length:var(--text-sm)] font-bold text-[color:var(--muted)]">
@@ -113,6 +126,16 @@ export function OrderConfirmation({ orderId }: { orderId: string }) {
           We&rsquo;ve sent your confirmation. Thanks for shopping!
         </p>
       )}
+
+      <div className="mt-[var(--spacing-lg)] flex items-center justify-center gap-[var(--spacing-sm)] text-[length:var(--text-xs)] text-[color:var(--faint)]">
+        <Link href="/orders" className="font-semibold text-[color:var(--muted)] active:text-[color:var(--ink)]">
+          All orders
+        </Link>
+        <span>·</span>
+        <a href="https://t.me" target="_blank" rel="noreferrer" className="font-semibold text-[color:var(--muted)] active:text-[color:var(--ink)]">
+          Get help
+        </a>
+      </div>
     </section>
   );
 }
