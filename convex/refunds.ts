@@ -27,6 +27,10 @@ export const getRefundInfo = query({
       .take(20);
     const paid = payments.find((p) => p.status === "succeeded");
     const user = await ctx.db.get(order.userId);
+    const tonRefundAmountNano =
+      paid?.rail === "ton"
+        ? order.amountPaidNano ?? String(Math.round(paid.amount * 1e9))
+        : null;
 
     return {
       alreadyRefunded: order.status === "refunded",
@@ -36,7 +40,8 @@ export const getRefundInfo = query({
       buyerTelegramId: user?.telegramId ?? null,
       // For TON: the owner sends the refund back to this address manually.
       tonRefundAddress: order.payerTonAddress ?? null,
-      tonRefundAmount: order.currency === "TON" ? order.total : null,
+      tonRefundAmountNano,
+      tonRefundAmount: tonRefundAmountNano ? Number(BigInt(tonRefundAmountNano)) / 1e9 : null,
     };
   },
 });

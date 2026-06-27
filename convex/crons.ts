@@ -11,6 +11,8 @@ import { internal } from "./_generated/api";
 const crons = cronJobs();
 
 crons.interval("drain notification outbox", { seconds: 60 }, internal.notifications.drain, {});
+crons.interval("drain star auto-refunds", { seconds: 60 }, internal.payments.drainAutoRefunds, {});
+crons.interval("cleanup expired buyer sessions", { minutes: 15 }, internal.auth.cleanupExpiredSessions, {});
 crons.interval("release expired reservations", { seconds: 60 }, internal.physical.releaseExpiredReservations, {});
 crons.interval("watch ton payments", { seconds: 20 }, internal.ton.watch, {});
 crons.interval("expire ton orders", { seconds: 60 }, internal.ton.expireTonOrders, {});

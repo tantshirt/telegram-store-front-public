@@ -2,10 +2,10 @@
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import schema from "./schema";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
-const modules = import.meta.glob("./**/!(*.*.*)*.*s");
+const modules = import.meta.glob(["./**/*.{ts,js}", "!./**/*.test.ts", "!./**/*.d.ts"]);
 
 /** A paid digital order with a succeeded payment + active grant. */
 async function setupPaidDigital(t: ReturnType<typeof convexTest>) {
@@ -61,5 +61,39 @@ describe("FR-17 / FR-13 — owner refund finalize", () => {
 
     const notifs = await t.run((ctx) => ctx.db.query("notifications").collect());
     expect(notifs).toHaveLength(1); // second call was a no-op
+  });
+
+  test("TON refund info uses actual paid amount, including overpayment", async () => {
+    const t = convexTest(schema, modules);
+    const { token, orderId } = await t.run(async (ctx) => {
+      const shopId = await ctx.db.insert("shops", { name: "S", currency: "TON", providerPack: "ton" });
+      const token = "owner-token";
+      await ctx.db.insert("ownerSessions", { shopId, token, expiresAt: Date.now() + 60_000 });
+      const userId = await ctx.db.insert("users", { telegramId: "42" });
+      const productId = await ctx.db.insert("products", {
+        shopId, name: "Tee", description: "d", type: "physical", price: 10, currency: "TON", galleryImages: [], isActive: true,
+      });
+      const orderId = await ctx.db.insert("orders", {
+        shopId,
+        userId,
+        status: "paid",
+        orderNumber: 1001,
+        lines: [{ productId, type: "physical" as const, unitPrice: 10, currency: "TON", quantity: 1 }],
+        total: 10,
+        currency: "TON",
+        amountPaidNano: "12000000000",
+        payerTonAddress: "EQbuyer",
+      });
+      await ctx.db.insert("payments", {
+        orderId, rail: "ton", idempotencyKey: "ton:tx1", amount: 12, currency: "TON", status: "succeeded",
+      });
+      return { token, orderId };
+    });
+
+    const info = await t.query(api.refunds.getRefundInfo, { token, orderId });
+
+    expect(info?.tonRefundAddress).toBe("EQbuyer");
+    expect(info?.tonRefundAmountNano).toBe("12000000000");
+    expect(info?.tonRefundAmount).toBe(12);
   });
 });

@@ -38,7 +38,8 @@ export default defineSchema({
     expiresAt: v.number(),
   })
     .index("by_token", ["token"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_expires_at", ["expiresAt"]),
 
   // Owner auth (FR-18) — passcode + TOTP; production IdP recommended (§10.1).
   // v1 verifies against Convex env (OWNER_DASHBOARD_PASS_HASH / OWNER_TOTP_SECRET),
@@ -151,7 +152,18 @@ export default defineSchema({
     ),
     total: v.number(),
     currency: v.string(),
-    shippingAddress: v.optional(v.any()),
+    shippingAddress: v.optional(
+      v.object({
+        name: v.optional(v.string()),
+        line1: v.optional(v.string()),
+        line2: v.optional(v.string()),
+        city: v.optional(v.string()),
+        state: v.optional(v.string()),
+        postcode: v.optional(v.string()),
+        country: v.optional(v.string()),
+        phone: v.optional(v.string()),
+      }),
+    ),
     // Short random nonce bound into the signed Stars invoice payload (FR-8).
     paymentNonce: v.optional(v.string()),
     // TON on-chain payment binding (physical rail). The buyer must send EXACTLY
@@ -180,6 +192,19 @@ export default defineSchema({
   })
     .index("by_order", ["orderId"])
     .index("by_idempotency_key", ["idempotencyKey"]),
+
+  // Durable retry queue for automatic Stars refunds. A failed Telegram refund call
+  // must not leave a duplicate/mismatched charge with no follow-up path.
+  refundJobs: defineTable({
+    userId: v.id("users"),
+    chargeId: v.string(),
+    status: v.union(v.literal("queued"), v.literal("succeeded"), v.literal("failed")),
+    attempts: v.number(),
+    nextAttemptAt: v.number(),
+    lastError: v.optional(v.string()),
+  })
+    .index("by_status_next", ["status", "nextAttemptAt"])
+    .index("by_charge_id", ["chargeId"]),
 
   // TON watcher cursor — the last processed (lt, hash) per receiving wallet, so the
   // poller resumes without reprocessing (docs.ton.org monitoring best practice).

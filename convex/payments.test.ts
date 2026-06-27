@@ -21,7 +21,7 @@ const refundedCount = (t: ReturnType<typeof convexTest>, orderId: Id<"orders">) 
   });
 
 // Discover all Convex modules for the in-memory test runtime (excludes *.test.ts / *.d.ts).
-const modules = import.meta.glob("./**/!(*.*.*)*.*s");
+const modules = import.meta.glob(["./**/*.{ts,js}", "!./**/*.test.ts", "!./**/*.d.ts"]);
 
 /** Seed a shop + counter(1000) + user + one digital product. */
 async function setupShop(t: ReturnType<typeof convexTest>) {
@@ -183,6 +183,30 @@ describe("FR-10 / NFR-1 — exactly-once Stars fulfillment", () => {
     expect(await countByOrder(t, "payments", orderId)).toBe(2);
     expect(await countByOrder(t, "grants", orderId)).toBe(1);
     expect(await countNotifications(t)).toBe(1);
+
+    const refundJobs = await t.run((ctx) => ctx.db.query("refundJobs").collect());
+    expect(refundJobs).toHaveLength(1);
+    expect(refundJobs[0].status).toBe("queued");
+  });
+
+  test("auto-refund queue drains succeeded charges and marks the job complete", async () => {
+    const t = convexTest(schema, modules);
+    const { shopId, userId, productId } = await setupShop(t);
+    const orderId = await addPendingOrder(t, shopId, userId, productId, "n1");
+
+    await t.mutation(internal.payments.fulfillStars, {
+      orderId, nonce: "bad", chargeId: "charge_bad_nonce", amount: 50, currency: "XTR",
+    });
+
+    const queued = await t.run((ctx) => ctx.db.query("refundJobs").collect());
+    expect(queued).toHaveLength(1);
+    expect(queued[0].status).toBe("queued");
+
+    await t.action(internal.payments.drainAutoRefunds, {});
+
+    const drained = await t.run((ctx) => ctx.db.query("refundJobs").collect());
+    expect(drained[0].status).toBe("succeeded");
+    expect(await refundedCount(t, orderId)).toBe(1);
   });
 
   test("amount mismatch is rejected (auto-refunded) and never marks the order paid", async () => {

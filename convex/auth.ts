@@ -20,6 +20,8 @@ import { validateInitData, InitDataError } from "./initData";
 
 const SESSION_TTL_MS = 60 * 60 * 1000; // 60 min, short-lived (silent re-auth on expiry)
 const INITDATA_MAX_AGE_S = 24 * 60 * 60; // 24h freshness window
+const AUTH_MAX = 20;
+const AUTH_WINDOW_MS = 5 * 60 * 1000;
 
 export const tmaAuth = httpAction(async (ctx, request) => {
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
@@ -48,12 +50,20 @@ export const tmaAuth = httpAction(async (ctx, request) => {
   }
 
   if (!validated.user?.id) return jsonError(401, "initData did not include a Telegram user.");
+  const telegramId = String(validated.user.id);
+
+  const rl = await ctx.runMutation(internal.auth.checkAuthRateLimit, {
+    key: `tma_auth:${telegramId}`,
+    max: AUTH_MAX,
+    windowMs: AUTH_WINDOW_MS,
+  });
+  if (!rl.ok) return jsonError(429, "Too many authentication attempts. Wait a few minutes and try again.");
 
   const token = crypto.randomUUID();
   const expiresAt = Date.now() + SESSION_TTL_MS;
 
   const { user } = await ctx.runMutation(internal.auth.upsertUserAndSession, {
-    telegramId: String(validated.user.id),
+    telegramId,
     username: validated.user.username,
     firstName: validated.user.first_name,
     token,
@@ -61,6 +71,25 @@ export const tmaAuth = httpAction(async (ctx, request) => {
   });
 
   return Response.json({ token, expiresAt, user });
+});
+
+export const checkAuthRateLimit = internalMutation({
+  args: { key: v.string(), max: v.number(), windowMs: v.number() },
+  handler: async (ctx, { key, max, windowMs }) => {
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("rateLimits")
+      .withIndex("by_key", (q) => q.eq("key", key))
+      .unique();
+    if (!existing || now - existing.windowStart > windowMs) {
+      if (existing) await ctx.db.patch(existing._id, { count: 1, windowStart: now });
+      else await ctx.db.insert("rateLimits", { key, count: 1, windowStart: now });
+      return { ok: true };
+    }
+    if (existing.count >= max) return { ok: false };
+    await ctx.db.patch(existing._id, { count: existing.count + 1 });
+    return { ok: true };
+  },
 });
 
 function jsonError(status: number, message: string): Response {
@@ -102,6 +131,12 @@ export const upsertUserAndSession = internalMutation({
       });
     }
 
+    const oldSessions = await ctx.db
+      .query("sessions")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .take(20);
+    for (const session of oldSessions) await ctx.db.delete(session._id);
+
     await ctx.db.insert("sessions", {
       userId,
       token: args.token,
@@ -110,6 +145,23 @@ export const upsertUserAndSession = internalMutation({
 
     const user = await ctx.db.get(userId);
     return { user };
+  },
+});
+
+export const cleanupExpiredSessions = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const expired = await ctx.db
+      .query("sessions")
+      .withIndex("by_expires_at", (q) => q.lte("expiresAt", now))
+      .take(200);
+    let removed = 0;
+    for (const session of expired) {
+      await ctx.db.delete(session._id);
+      removed++;
+    }
+    return { removed };
   },
 });
 

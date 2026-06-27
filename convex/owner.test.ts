@@ -6,7 +6,7 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { verifyTOTP } from "./totp";
 
-const modules = import.meta.glob("./**/!(*.*.*)*.*s");
+const modules = import.meta.glob(["./**/*.{ts,js}", "!./**/*.test.ts", "!./**/*.d.ts"]);
 
 /** Seed a shop + a valid owner session token. */
 async function setupOwner(t: ReturnType<typeof convexTest>) {
@@ -83,6 +83,24 @@ describe("FR-18 / NFR-5 — owner catalog CRUD + audit", () => {
         isActive: true,
       }),
     ).rejects.toThrow("digital access");
+  });
+
+  test("digital asset URLs must be HTTPS", async () => {
+    const t = convexTest(schema, modules);
+    const { token } = await setupOwner(t);
+
+    await expect(
+      t.mutation(api.owner.createProduct, {
+        token,
+        name: "X",
+        description: "d",
+        type: "digital",
+        price: 1,
+        currency: "XTR",
+        inventory: 1,
+        digitalAsset: "javascript:alert(1)",
+      }),
+    ).rejects.toThrow("https");
   });
 
   test("owner functions reject an invalid/expired session token", async () => {

@@ -2,6 +2,7 @@ import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireOwner, audit } from "./owner";
 import { getPack } from "./providerPacks";
+import { normalizeHttpsUrl } from "./url";
 
 /**
  * Owner dispatch + derived order status + buyer tracking (FR-14/15/16, NFR-5/19).
@@ -127,7 +128,7 @@ export const attachTracking = mutation({
     // A pasted link wins; otherwise build from the active Provider Pack's carrier preset.
     const shop = await ctx.db.get(shopId);
     const presets = getPack(shop?.providerPack ?? "generic").courierPresets;
-    let trackingUrl = args.trackingUrl?.trim() || undefined;
+    let trackingUrl = normalizeHttpsUrl(args.trackingUrl, "Tracking URL");
     const carrier = args.carrier?.trim().toLowerCase() || undefined;
     if (!trackingUrl && carrier && args.trackingNumber && presets[carrier]) {
       trackingUrl = presets[carrier] + encodeURIComponent(args.trackingNumber.trim());
@@ -163,7 +164,7 @@ export const advanceShipment = mutation({
     await ctx.db.patch(shipment._id, {
       status: args.status,
       events,
-      ...(args.podPhoto ? { podPhoto: args.podPhoto } : {}),
+      ...(args.podPhoto !== undefined ? { podPhoto: normalizeHttpsUrl(args.podPhoto, "Proof-of-delivery photo URL") } : {}),
     });
 
     // Derive the order status from the shipment (FR-16) — don't touch cancelled/refunded.

@@ -1,7 +1,7 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import { getPack } from "./providerPacks";
-import { addressValidator } from "./physical";
+import { addressValidator, normalizeCartItems } from "./physical";
 
 /**
  * Catalog reads (FR-2 browse, FR-3 detail+variants, FR-4 search).
@@ -49,10 +49,11 @@ export const quoteCart = query({
       const pack = getPack(shop.providerPack);
       return { currency: pack.currency, subtotal: 0, deliveryFee: 0, tax: null, total: 0 };
     }
+    const normalizedItems = normalizeCartItems(items);
 
     let subtotal = 0;
     let currency = shop.currency;
-    for (const item of items) {
+    for (const item of normalizedItems) {
       const quantity = assertQuantity(item.quantity);
       const product = await ctx.db.get(item.productId);
       if (!product || !product.isActive || product.shopId !== shop._id || product.type !== "physical") {

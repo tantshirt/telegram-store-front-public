@@ -1,6 +1,7 @@
 import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { validateInitData } from "./initData";
 import { signPayload } from "./payload";
@@ -22,6 +23,9 @@ import * as telegram from "./telegram";
 
 const INITDATA_MAX_AGE_S = 24 * 60 * 60;
 const MAX_QUANTITY = 99;
+const AUTO_REFUND_BATCH = 20;
+const AUTO_REFUND_MAX_ATTEMPTS = 5;
+const AUTO_REFUND_BACKOFF_MS = 30_000;
 
 /** A4 — create a pending order + Stars invoice link. Public (called from the Mini App). */
 export const createStarsInvoice = action({
@@ -171,10 +175,7 @@ export const fulfillStars = internalMutation({
         currency: args.currency,
         status: "succeeded",
       });
-      await ctx.scheduler.runAfter(0, internal.payments.autoRefundCharge, {
-        userId: order.userId,
-        chargeId: args.chargeId,
-      });
+      await enqueueAutoRefund(ctx, order.userId, args.chargeId);
       return { status: "auto_refunded_duplicate" as const };
     }
 
@@ -188,10 +189,7 @@ export const fulfillStars = internalMutation({
         currency: args.currency,
         status: "succeeded",
       });
-      await ctx.scheduler.runAfter(0, internal.payments.autoRefundCharge, {
-        userId: order.userId,
-        chargeId: args.chargeId,
-      });
+      await enqueueAutoRefund(ctx, order.userId, args.chargeId);
       return { status: "auto_refunded_mismatch" as const };
     }
 
@@ -207,10 +205,7 @@ export const fulfillStars = internalMutation({
         status: "succeeded",
       });
       await ctx.db.patch(args.orderId, { status: "cancelled" });
-      await ctx.scheduler.runAfter(0, internal.payments.autoRefundCharge, {
-        userId: order.userId,
-        chargeId: args.chargeId,
-      });
+      await enqueueAutoRefund(ctx, order.userId, args.chargeId);
       const user = await ctx.db.get(order.userId);
       if (user) {
         await ctx.db.insert("notifications", {
@@ -288,14 +283,111 @@ export const checkPreCheckout = internalQuery({
   },
 });
 
-/** Auto-refund a duplicate/mismatched Stars charge, then record it (NFR-11). Internal action. */
+async function enqueueAutoRefund(ctx: MutationCtx, userId: Id<"users">, chargeId: string) {
+  const existing = await ctx.db
+    .query("refundJobs")
+    .withIndex("by_charge_id", (q) => q.eq("chargeId", chargeId))
+    .unique();
+  if (existing) return;
+  await ctx.db.insert("refundJobs", {
+    userId,
+    chargeId,
+    status: "queued",
+    attempts: 0,
+    nextAttemptAt: Date.now(),
+  });
+  await ctx.scheduler.runAfter(0, internal.payments.drainAutoRefunds, {});
+}
+
+/**
+ * Drain retryable automatic Stars refunds. This is an outbox for money movement:
+ * failed Bot API calls are retried with backoff and left visible as failed jobs.
+ */
+export const drainAutoRefunds = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ processed: number }> => {
+    const jobs = await ctx.runQuery(internal.payments.getDueAutoRefunds, {
+      now: Date.now(),
+      limit: AUTO_REFUND_BATCH,
+    });
+    for (const job of jobs) {
+      try {
+        const user = await ctx.runQuery(internal.payments.getUserTelegramId, { userId: job.userId });
+        if (!user) {
+          await ctx.runMutation(internal.payments.markAutoRefundRetry, {
+            jobId: job._id,
+            error: "Buyer account not found.",
+          });
+          continue;
+        }
+        await telegram.refundStarPayment(user.telegramId, job.chargeId);
+        await ctx.runMutation(internal.payments.markPaymentRefunded, { chargeId: job.chargeId });
+        await ctx.runMutation(internal.payments.markAutoRefundSucceeded, { jobId: job._id });
+      } catch (err) {
+        await ctx.runMutation(internal.payments.markAutoRefundRetry, {
+          jobId: job._id,
+          error: err instanceof Error ? err.message : "Auto-refund failed.",
+        });
+      }
+    }
+    return { processed: jobs.length };
+  },
+});
+
+/** Backwards-compatible single-charge entrypoint; delegates to the durable queue. */
 export const autoRefundCharge = internalAction({
   args: { userId: v.id("users"), chargeId: v.string() },
   handler: async (ctx, args): Promise<void> => {
-    const user = await ctx.runQuery(internal.payments.getUserTelegramId, { userId: args.userId });
-    if (!user) return;
-    await telegram.refundStarPayment(user.telegramId, args.chargeId);
-    await ctx.runMutation(internal.payments.markPaymentRefunded, { chargeId: args.chargeId });
+    await ctx.runMutation(internal.payments.enqueueAutoRefundJob, args);
+    await ctx.runAction(internal.payments.drainAutoRefunds, {});
+  },
+});
+
+export const enqueueAutoRefundJob = internalMutation({
+  args: { userId: v.id("users"), chargeId: v.string() },
+  handler: async (ctx, args) => {
+    await enqueueAutoRefund(ctx, args.userId, args.chargeId);
+  },
+});
+
+export const getDueAutoRefunds = internalQuery({
+  args: { now: v.number(), limit: v.number() },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("refundJobs")
+      .withIndex("by_status_next", (q) => q.eq("status", "queued").lte("nextAttemptAt", args.now))
+      .take(args.limit);
+  },
+});
+
+export const markAutoRefundSucceeded = internalMutation({
+  args: { jobId: v.id("refundJobs") },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.jobId, { status: "succeeded", lastError: undefined });
+  },
+});
+
+export const markAutoRefundRetry = internalMutation({
+  args: { jobId: v.id("refundJobs"), error: v.string() },
+  handler: async (ctx, args) => {
+    const job = await ctx.db.get(args.jobId);
+    if (!job || job.status !== "queued") return;
+    const attempts = job.attempts + 1;
+    if (attempts >= AUTO_REFUND_MAX_ATTEMPTS) {
+      await ctx.db.patch(args.jobId, {
+        status: "failed",
+        attempts,
+        lastError: args.error.slice(0, 500),
+      });
+      return;
+    }
+    const delay = AUTO_REFUND_BACKOFF_MS * 2 ** (attempts - 1);
+    await ctx.db.patch(args.jobId, {
+      attempts,
+      lastError: args.error.slice(0, 500),
+      nextAttemptAt: Date.now() + delay,
+    });
+    await ctx.scheduler.runAfter(delay, internal.payments.drainAutoRefunds, {});
   },
 });
 

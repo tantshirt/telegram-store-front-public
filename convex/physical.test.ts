@@ -5,7 +5,7 @@ import schema from "./schema";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
-const modules = import.meta.glob("./**/!(*.*.*)*.*s");
+const modules = import.meta.glob(["./**/*.{ts,js}", "!./**/*.test.ts", "!./**/*.d.ts"]);
 
 async function setupPhysical(t: ReturnType<typeof convexTest>, inventory: number) {
   return await t.run(async (ctx) => {
@@ -89,6 +89,26 @@ describe("NFR-2 / FR-9 — anti-oversell reservations", () => {
     const orders = await t.run((ctx) => ctx.db.query("orders").collect());
     expect(orders).toHaveLength(1);
     expect(await countActive(t, variantId)).toBe(1); // one hold on the last unit
+  });
+
+  test("duplicate variant lines are summed before availability is checked", async () => {
+    const t = convexTest(schema, modules);
+    const { productId, variantId } = await setupPhysical(t, 1);
+
+    await expect(
+      t.mutation(internal.physical.createPhysicalOrder, {
+        telegramId: "42",
+        items: [
+          { productId, variantId, quantity: 1 },
+          { productId, variantId, quantity: 1 },
+        ],
+        address: { line1: "1 Main St" },
+      }),
+    ).rejects.toThrow("Only 1 left");
+
+    const orders = await t.run((ctx) => ctx.db.query("orders").collect());
+    expect(orders).toHaveLength(0);
+    expect(await countActive(t, variantId)).toBe(0);
   });
 });
 

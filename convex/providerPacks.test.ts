@@ -11,7 +11,7 @@ vi.mock("./stripe", () => ({
   verifyWebhookSignature: vi.fn(async () => true),
 }));
 
-const modules = import.meta.glob("./**/!(*.*.*)*.*s");
+const modules = import.meta.glob(["./**/*.{ts,js}", "!./**/*.test.ts", "!./**/*.d.ts"]);
 
 describe("FR-22 — Provider Pack interface (two packs)", () => {
   test("both packs are registered", () => {

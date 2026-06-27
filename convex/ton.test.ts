@@ -5,7 +5,7 @@ import schema from "./schema";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
-const modules = import.meta.glob("./**/!(*.*.*)*.*s");
+const modules = import.meta.glob(["./**/*.{ts,js}", "!./**/*.test.ts", "!./**/*.d.ts"]);
 
 const MEMO = "11111111-1111-4111-8111-111111111111";
 const TEN_TON = "10000000000"; // 10 TON in nanotons (product 9.5 + 0.5 delivery)

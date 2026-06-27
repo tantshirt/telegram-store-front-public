@@ -4,6 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { verifyTOTP } from "./totp";
+import { normalizeHttpsUrl } from "./url";
 
 /**
  * Owner dashboard auth + audited catalog CRUD (FR-18, FR-2/FR-3, NFR-5, NFR-8).
@@ -208,6 +209,7 @@ export const createProduct = mutation({
   },
   handler: async (ctx, args) => {
     const shopId = await requireOwner(ctx, args.token);
+    const digitalAsset = normalizeHttpsUrl(args.digitalAsset, "Digital asset URL");
     const productId = await ctx.db.insert("products", {
       shopId,
       name: args.name,
@@ -221,7 +223,7 @@ export const createProduct = mutation({
       sku: args.sku,
       compareAtPrice: args.compareAtPrice,
       lowStockThreshold: args.lowStockThreshold,
-      digitalAsset: args.digitalAsset,
+      digitalAsset,
     });
     await ctx.db.insert("variants", {
       productId,
@@ -262,7 +264,9 @@ export const updateProduct = mutation({
     if (args.sku !== undefined) patch.sku = args.sku;
     if (args.compareAtPrice !== undefined) patch.compareAtPrice = args.compareAtPrice ?? undefined;
     if (args.lowStockThreshold !== undefined) patch.lowStockThreshold = args.lowStockThreshold ?? undefined;
-    if (args.digitalAsset !== undefined) patch.digitalAsset = args.digitalAsset;
+    if (args.digitalAsset !== undefined) {
+      patch.digitalAsset = normalizeHttpsUrl(args.digitalAsset, "Digital asset URL");
+    }
 
     // Image diff → cleanup. Compute the next image set, delete anything orphaned.
     const nextCover = args.coverImage !== undefined ? args.coverImage ?? undefined : product.coverImage;

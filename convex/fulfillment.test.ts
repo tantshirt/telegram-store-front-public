@@ -5,7 +5,7 @@ import schema from "./schema";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
-const modules = import.meta.glob("./**/!(*.*.*)*.*s");
+const modules = import.meta.glob(["./**/*.{ts,js}", "!./**/*.test.ts", "!./**/*.d.ts"]);
 
 async function setup(t: ReturnType<typeof convexTest>) {
   return await t.run(async (ctx) => {
@@ -76,6 +76,29 @@ describe("FR-15 — strict shipment FSM + tracking", () => {
 
     await t.mutation(api.fulfillment.attachTracking, { token, orderId, trackingUrl: "https://paste/link", carrier: "dhl", trackingNumber: "ABC123" });
     expect((await shipment(t, orderId))?.trackingUrl).toBe("https://paste/link");
+  });
+
+  test("buyer-facing tracking and POD links must be HTTPS", async () => {
+    const t = convexTest(schema, modules);
+    const { token, orderId } = await setup(t);
+
+    await expect(
+      t.mutation(api.fulfillment.attachTracking, {
+        token,
+        orderId,
+        trackingUrl: "javascript:alert(1)",
+      }),
+    ).rejects.toThrow("https");
+
+    await t.mutation(api.fulfillment.advanceShipment, { token, orderId, status: "dispatched" });
+    await expect(
+      t.mutation(api.fulfillment.advanceShipment, {
+        token,
+        orderId,
+        status: "delivered",
+        podPhoto: "data:text/html,<script>alert(1)</script>",
+      }),
+    ).rejects.toThrow("https");
   });
 
   test("owner functions reject an invalid token", async () => {

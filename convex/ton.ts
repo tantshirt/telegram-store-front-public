@@ -3,7 +3,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { validateInitData } from "./initData";
-import { activeHold, addressValidator } from "./physical";
+import { activeHold, addressValidator, normalizeCartItems } from "./physical";
 
 /**
  * On-chain TON payments for physical goods (replaces the card rail).
@@ -25,7 +25,6 @@ import { activeHold, addressValidator } from "./physical";
 
 const INITDATA_MAX_AGE_S = 24 * 60 * 60;
 const PAYMENT_WINDOW_MS = 15 * 60 * 1000;
-const MAX_QUANTITY = 99;
 
 // ---------------------------------------------------------------------------
 // Checkout — create the on-chain invoice
@@ -46,8 +45,7 @@ export const createTonCheckout = action({
   }> => {
     const botToken = process.env.TELEGRAM_BOT_TOKEN;
     if (!botToken) throw new Error("Server not configured (TELEGRAM_BOT_TOKEN).");
-    if (args.items.length === 0) throw new Error("Your cart is empty.");
-    for (const item of args.items) assertQuantity(item.quantity);
+    const items = normalizeCartItems(args.items);
 
     const wallet = await ctx.runQuery(internal.ton.shopWallet, {});
     if (!wallet) throw new Error("This shop hasn't set a TON wallet yet. Ask the owner to add one in Settings.");
@@ -63,7 +61,7 @@ export const createTonCheckout = action({
       telegramId: String(validated.user.id),
       username: validated.user.username,
       firstName: validated.user.first_name,
-      items: args.items,
+      items,
       address: args.address,
       paymentMemo: memo,
       paymentExpiresAt: validUntilMs,
@@ -347,23 +345,31 @@ async function commitPaid(ctx: any, orderId: Id<"orders">) {
     .withIndex("by_order", (q: any) => q.eq("orderId", orderId))
     .take(100);
 
-  // Re-check every line is still satisfiable (FR-9 fail-safe).
+  const byVariant = new Map<Id<"variants">, number>();
   for (const line of order.lines) {
     if (!line.variantId) continue;
-    const variant = await ctx.db.get(line.variantId);
-    if (!variant) return await failOversold(ctx, orderId);
-    const ownHold = reservations.find(
-      (r: any) => r.variantId === line.variantId && r.status === "active" && r.expiresAt > Date.now(),
-    );
-    if (ownHold) continue;
-    const available = variant.inventory - (await activeHold(ctx, variant._id));
-    if (available < line.quantity) return await failOversold(ctx, orderId);
+    byVariant.set(line.variantId, (byVariant.get(line.variantId) ?? 0) + line.quantity);
   }
 
-  for (const line of order.lines) {
-    if (!line.variantId) continue;
-    const variant = await ctx.db.get(line.variantId);
-    if (variant) await ctx.db.patch(variant._id, { inventory: variant.inventory - line.quantity });
+  // Re-check every variant is still satisfiable (FR-9 fail-safe).
+  for (const [variantId, quantity] of byVariant) {
+    const variant = await ctx.db.get(variantId);
+    if (!variant) return await failOversold(ctx, orderId);
+    const ownHeld = reservations
+      .filter(
+        (r: any) => r.variantId === variantId && r.status === "active" && r.expiresAt > Date.now(),
+      )
+      .reduce((sum: number, r: { quantity: number }) => sum + r.quantity, 0);
+    const totalHeld = await activeHold(ctx, variant._id);
+    const availableForThisOrder = variant.inventory - totalHeld + ownHeld;
+    if (availableForThisOrder < quantity) return await failOversold(ctx, orderId);
+  }
+
+  for (const [variantId, quantity] of byVariant) {
+    const variant = await ctx.db.get(variantId);
+    if (variant) {
+      await ctx.db.patch(variant._id, { inventory: variant.inventory - quantity });
+    }
   }
   for (const r of reservations) if (r.status === "active") await ctx.db.patch(r._id, { status: "committed" });
 
@@ -391,10 +397,4 @@ async function failOversold(ctx: any, orderId: Id<"orders">) {
   const order = await ctx.db.get(orderId);
   if (order) await notify(ctx, order.shopId, order.userId, `Order couldn't be fulfilled — an item sold out before payment confirmed. You'll be refunded.`);
   return { status: "cancelled_oversold" as const };
-}
-
-function assertQuantity(quantity: number): void {
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
-    throw new Error(`Quantity must be a whole number from 1 to ${MAX_QUANTITY}.`);
-  }
 }

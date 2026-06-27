@@ -29,6 +29,7 @@ import type * as telegram from "../telegram.js";
 import type * as telegramWebhook from "../telegramWebhook.js";
 import type * as ton from "../ton.js";
 import type * as totp from "../totp.js";
+import type * as url from "../url.js";
 
 import type {
   ApiFromModules,
@@ -58,6 +59,7 @@ declare const fullApi: ApiFromModules<{
   telegramWebhook: typeof telegramWebhook;
   ton: typeof ton;
   totp: typeof totp;
+  url: typeof url;
 }>;
 
 /**

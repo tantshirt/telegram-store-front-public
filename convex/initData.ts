@@ -29,6 +29,8 @@ export interface ValidatedInitData {
 
 export class InitDataError extends Error {}
 
+const MAX_FUTURE_SKEW_S = 5 * 60;
+
 export async function validateInitData(
   initDataRaw: string,
   botToken: string,
@@ -59,6 +61,9 @@ export async function validateInitData(
 
   const authDate = Number(params.get("auth_date") ?? "0");
   if (!authDate) throw new InitDataError("missing auth_date");
+  if (authDate * 1000 - nowMs > MAX_FUTURE_SKEW_S * 1000) {
+    throw new InitDataError("future auth_date");
+  }
   if (nowMs - authDate * 1000 > maxAgeSeconds * 1000) {
     throw new InitDataError("stale auth_date");
   }
