@@ -139,7 +139,7 @@ export function OwnerProductEditor({
   }
 
   return (
-    <section className="mx-auto w-full max-w-2xl pb-[var(--spacing-3xl)] pt-[var(--spacing-md)]">
+    <section className="mx-auto w-full max-w-[42rem] pb-[var(--spacing-3xl)] pt-[var(--spacing-md)]">
       <button
         onClick={close}
         className="flex items-center gap-1 text-[length:var(--text-sm)] font-semibold text-[color:var(--muted)] active:text-[color:var(--ink)]"

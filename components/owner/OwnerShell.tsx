@@ -84,7 +84,7 @@ export function OwnerShell({ token, onSignOut }: { token: string; onSignOut: () 
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-[var(--spacing-md)] pb-[calc(72px+env(safe-area-inset-bottom))] pt-[var(--spacing-md)] lg:px-[var(--spacing-xl)] lg:pb-[var(--spacing-3xl)]">
+        <main className="mx-auto w-full max-w-[72rem] flex-1 px-[var(--spacing-md)] pb-[calc(72px+env(safe-area-inset-bottom))] pt-[var(--spacing-md)] lg:px-[var(--spacing-xl)] lg:pb-[var(--spacing-3xl)]">
           {tab === "catalog" && <OwnerCatalog token={token} />}
           {tab === "fulfillment" && <OwnerFulfillment token={token} />}
           {tab === "orders" && <OwnerOrders token={token} />}
