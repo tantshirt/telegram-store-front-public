@@ -1,0 +1,94 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { describe, expect, test } from "vitest";
+import schema from "./schema";
+import { api } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { verifyTOTP } from "./totp";
+
+const modules = import.meta.glob("./**/!(*.*.*)*.*s");
+
+/** Seed a shop + a valid owner session token. */
+async function setupOwner(t: ReturnType<typeof convexTest>) {
+  return await t.run(async (ctx) => {
+    const shopId = await ctx.db.insert("shops", { name: "S", currency: "XTR", providerPack: "generic" });
+    const token = "owner-token";
+    await ctx.db.insert("ownerSessions", { shopId, token, expiresAt: Date.now() + 60_000 });
+    return { shopId, token };
+  });
+}
+
+describe("FR-18 / NFR-5 — owner catalog CRUD + audit", () => {
+  test("createProduct inserts product + Standard variant and writes an audit entry", async () => {
+    const t = convexTest(schema, modules);
+    const { token } = await setupOwner(t);
+
+    const { productId } = await t.mutation(api.owner.createProduct, {
+      token,
+      name: "New Thing",
+      description: "desc",
+      type: "digital",
+      price: 25,
+      currency: "XTR",
+      inventory: 100,
+    });
+
+    const product = await t.run((ctx) => ctx.db.get(productId as Id<"products">));
+    expect(product?.name).toBe("New Thing");
+    expect(product?.isActive).toBe(false); // starts inactive
+
+    const variants = await t.run((ctx) => ctx.db.query("variants").collect());
+    expect(variants).toHaveLength(1);
+    expect(variants[0].inventory).toBe(100);
+
+    const audit = await t.run((ctx) => ctx.db.query("auditLog").collect());
+    expect(audit.some((a) => a.action === "product.create")).toBe(true);
+  });
+
+  test("setProductActive toggles isActive and audits", async () => {
+    const t = convexTest(schema, modules);
+    const { token } = await setupOwner(t);
+    const { productId } = await t.mutation(api.owner.createProduct, {
+      token, name: "X", description: "d", type: "digital", price: 1, currency: "XTR", inventory: 1,
+    });
+
+    await t.mutation(api.owner.setProductActive, {
+      token, productId: productId as Id<"products">, isActive: true,
+    });
+
+    const product = await t.run((ctx) => ctx.db.get(productId as Id<"products">));
+    expect(product?.isActive).toBe(true);
+    const audit = await t.run((ctx) => ctx.db.query("auditLog").collect());
+    expect(audit.some((a) => a.action === "product.activate")).toBe(true);
+  });
+
+  test("owner functions reject an invalid/expired session token", async () => {
+    const t = convexTest(schema, modules);
+    await setupOwner(t);
+    await expect(t.query(api.owner.listProducts, { token: "bogus" })).rejects.toThrow();
+  });
+});
+
+describe("NFR-8 — owner login rate limit", () => {
+  test("blocks after the max attempts within the window", async () => {
+    const t = convexTest(schema, modules);
+    const args = { key: "owner_login", max: 3, windowMs: 60_000 } as const;
+    // internal mutation reachable in tests via api surface is internal; call through t with internal
+    const { internal } = await import("./_generated/api");
+    const results: boolean[] = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await t.mutation(internal.owner.checkRateLimit, args);
+      results.push(r.ok);
+    }
+    expect(results).toEqual([true, true, true, false]);
+  });
+});
+
+describe("FR-18 — TOTP verification (RFC 6238 SHA-1 test vector)", () => {
+  test("accepts the known code and rejects a wrong one", async () => {
+    // RFC 6238 secret "12345678901234567890" → base32; at T=59s (step 1) the code is 287082.
+    const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+    expect(await verifyTOTP(secret, "287082", 59_000, 0)).toBe(true);
+    expect(await verifyTOTP(secret, "000000", 59_000, 0)).toBe(false);
+  });
+});

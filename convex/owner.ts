@@ -1,0 +1,325 @@
+import { action, internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { v } from "convex/values";
+import { verifyTOTP } from "./totp";
+
+/**
+ * Owner dashboard auth + audited catalog CRUD (FR-18, FR-2/FR-3, NFR-5, NFR-8).
+ *
+ * Auth (skeleton, §10.1 — replace with an IdP for production): passcode + TOTP verified
+ * against the Convex env (OWNER_DASHBOARD_PASS_HASH = sha256(passcode) hex,
+ * OWNER_TOTP_SECRET = base32). Login mints an opaque owner-session token (sessionStorage
+ * on the client; passed as `token` to owner functions). Attempts are rate-limited (NFR-8).
+ *
+ * Every sensitive mutation writes an audit-log entry (NFR-5).
+ */
+
+const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8h owner shift
+const LOGIN_MAX = 5;
+const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+
+// ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+
+export const login = action({
+  args: { passcode: v.string(), totp: v.string() },
+  handler: async (ctx, args): Promise<{ token: string; expiresAt: number }> => {
+    const passHash = process.env.OWNER_DASHBOARD_PASS_HASH;
+    const totpSecret = process.env.OWNER_TOTP_SECRET;
+    if (!passHash || !totpSecret) {
+      throw new Error("Owner auth isn't configured. Set OWNER_DASHBOARD_PASS_HASH and OWNER_TOTP_SECRET in the Convex env.");
+    }
+
+    const rl = await ctx.runMutation(internal.owner.checkRateLimit, {
+      key: "owner_login",
+      max: LOGIN_MAX,
+      windowMs: LOGIN_WINDOW_MS,
+    });
+    if (!rl.ok) throw new Error("Too many attempts. Wait a few minutes and try again.");
+
+    const inputHash = await sha256Hex(args.passcode);
+    const passOk = timingSafeEqual(inputHash, passHash.toLowerCase());
+    const totpOk = await verifyTOTP(totpSecret, args.totp, Date.now());
+    if (!passOk || !totpOk) {
+      throw new Error("That passcode or code didn't match. Try again.");
+    }
+
+    const token = crypto.randomUUID();
+    const expiresAt = Date.now() + SESSION_TTL_MS;
+    await ctx.runMutation(internal.owner.createOwnerSession, { token, expiresAt });
+    return { token, expiresAt };
+  },
+});
+
+export const checkRateLimit = internalMutation({
+  args: { key: v.string(), max: v.number(), windowMs: v.number() },
+  handler: async (ctx, { key, max, windowMs }) => {
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("rateLimits")
+      .withIndex("by_key", (q) => q.eq("key", key))
+      .unique();
+    if (!existing || now - existing.windowStart > windowMs) {
+      if (existing) await ctx.db.patch(existing._id, { count: 1, windowStart: now });
+      else await ctx.db.insert("rateLimits", { key, count: 1, windowStart: now });
+      return { ok: true };
+    }
+    if (existing.count >= max) return { ok: false };
+    await ctx.db.patch(existing._id, { count: existing.count + 1 });
+    return { ok: true };
+  },
+});
+
+export const createOwnerSession = internalMutation({
+  args: { token: v.string(), expiresAt: v.number() },
+  handler: async (ctx, args) => {
+    const shop = await ctx.db.query("shops").first();
+    if (!shop) throw new Error("No shop exists yet — seed the Hello-Store first.");
+    await ctx.db.insert("ownerSessions", {
+      shopId: shop._id,
+      token: args.token,
+      expiresAt: args.expiresAt,
+    });
+  },
+});
+
+/** Resolve + authorize an owner session token → the owner's shopId. Throws if invalid. */
+export async function requireOwner(ctx: QueryCtx | MutationCtx, token: string): Promise<Id<"shops">> {
+  const session = await ctx.db
+    .query("ownerSessions")
+    .withIndex("by_token", (q) => q.eq("token", token))
+    .unique();
+  if (!session || session.expiresAt < Date.now()) {
+    throw new Error("Your owner session expired. Please sign in again.");
+  }
+  return session.shopId;
+}
+
+export async function audit(ctx: MutationCtx, shopId: Id<"shops">, actionName: string, entity: string) {
+  await ctx.db.insert("auditLog", { shopId, actor: "owner", action: actionName, entity, at: Date.now() });
+}
+
+// ---------------------------------------------------------------------------
+// Catalog management
+// ---------------------------------------------------------------------------
+
+/** All products (active + inactive) with variants, for the owner catalog. */
+export const listProducts = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const shopId = await requireOwner(ctx, token);
+    const products = await ctx.db
+      .query("products")
+      .withIndex("by_shop", (q) => q.eq("shopId", shopId))
+      .collect();
+    return await Promise.all(
+      products.map(async (p) => {
+        const variants = await ctx.db
+          .query("variants")
+          .withIndex("by_product", (q) => q.eq("productId", p._id))
+          .collect();
+        return {
+          _id: p._id,
+          name: p.name,
+          description: p.description,
+          type: p.type,
+          price: p.price,
+          currency: p.currency,
+          isActive: p.isActive,
+          images: p.images,
+          digitalAsset: p.digitalAsset ?? null,
+          variants: variants.map((vt) => ({
+            _id: vt._id,
+            name: vt.name,
+            priceDelta: vt.priceDelta,
+            inventory: vt.inventory,
+          })),
+        };
+      }),
+    );
+  },
+});
+
+export const createProduct = mutation({
+  args: {
+    token: v.string(),
+    name: v.string(),
+    description: v.string(),
+    type: v.union(v.literal("digital"), v.literal("physical")),
+    price: v.number(),
+    currency: v.string(),
+    inventory: v.number(),
+    imageUrl: v.optional(v.string()),
+    digitalAsset: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const shopId = await requireOwner(ctx, args.token);
+    const productId = await ctx.db.insert("products", {
+      shopId,
+      name: args.name,
+      description: args.description,
+      type: args.type,
+      price: args.price,
+      currency: args.currency,
+      images: args.imageUrl ? [args.imageUrl] : [],
+      isActive: false, // start inactive; owner flips it on when ready
+      digitalAsset: args.digitalAsset,
+    });
+    await ctx.db.insert("variants", {
+      productId,
+      name: "Standard",
+      priceDelta: 0,
+      inventory: args.inventory,
+    });
+    await audit(ctx, shopId, "product.create", `product:${productId}`);
+    return { productId };
+  },
+});
+
+export const updateProduct = mutation({
+  args: {
+    token: v.string(),
+    productId: v.id("products"),
+    name: v.optional(v.string()),
+    description: v.optional(v.string()),
+    price: v.optional(v.number()),
+    digitalAsset: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const shopId = await requireOwner(ctx, args.token);
+    const product = await ctx.db.get(args.productId);
+    if (!product || product.shopId !== shopId) throw new Error("Product not found.");
+
+    const patch: Record<string, unknown> = {};
+    if (args.name !== undefined) patch.name = args.name;
+    if (args.description !== undefined) patch.description = args.description;
+    if (args.price !== undefined) patch.price = args.price;
+    if (args.digitalAsset !== undefined) patch.digitalAsset = args.digitalAsset;
+    await ctx.db.patch(args.productId, patch);
+    await audit(ctx, shopId, "product.update", `product:${args.productId}`);
+  },
+});
+
+export const setProductActive = mutation({
+  args: { token: v.string(), productId: v.id("products"), isActive: v.boolean() },
+  handler: async (ctx, args) => {
+    const shopId = await requireOwner(ctx, args.token);
+    const product = await ctx.db.get(args.productId);
+    if (!product || product.shopId !== shopId) throw new Error("Product not found.");
+    await ctx.db.patch(args.productId, { isActive: args.isActive });
+    await audit(ctx, shopId, args.isActive ? "product.activate" : "product.deactivate", `product:${args.productId}`);
+  },
+});
+
+export const addVariant = mutation({
+  args: {
+    token: v.string(),
+    productId: v.id("products"),
+    name: v.string(),
+    priceDelta: v.number(),
+    inventory: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const shopId = await requireOwner(ctx, args.token);
+    const product = await ctx.db.get(args.productId);
+    if (!product || product.shopId !== shopId) throw new Error("Product not found.");
+    const variantId = await ctx.db.insert("variants", {
+      productId: args.productId,
+      name: args.name,
+      priceDelta: args.priceDelta,
+      inventory: args.inventory,
+    });
+    await audit(ctx, shopId, "variant.create", `variant:${variantId}`);
+    return { variantId };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Orders, audit & outbox (pages 4.2 / 4.5 / 4.6)
+// ---------------------------------------------------------------------------
+
+/** Recent orders across rails, newest first. */
+export const recentOrders = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const shopId = await requireOwner(ctx, token);
+    const orders = await ctx.db
+      .query("orders")
+      .withIndex("by_shop", (q) => q.eq("shopId", shopId))
+      .collect();
+    return orders
+      .sort((a, b) => b._creationTime - a._creationTime)
+      .slice(0, 30)
+      .map((o) => ({
+        _id: o._id,
+        orderNumber: o.orderNumber ?? null,
+        status: o.status,
+        total: o.total,
+        currency: o.currency,
+        rail: o.lines[0]?.type === "digital" ? "stars" : "card",
+      }));
+  },
+});
+
+/** Audit log, newest first (NFR-5). */
+export const auditEntries = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const shopId = await requireOwner(ctx, token);
+    const rows = await ctx.db
+      .query("auditLog")
+      .withIndex("by_shop", (q) => q.eq("shopId", shopId))
+      .collect();
+    return rows.sort((a, b) => b.at - a.at).slice(0, 50).map((a) => ({
+      action: a.action,
+      entity: a.entity,
+      actor: a.actor,
+      at: a.at,
+    }));
+  },
+});
+
+/** Notifications the outbox gave up on (FR-19) — surfaced for retry. */
+export const failedNotifications = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    await requireOwner(ctx, token);
+    const rows = await ctx.db
+      .query("notifications")
+      .withIndex("by_status_next", (q) => q.eq("status", "failed"))
+      .collect();
+    return rows.map((n) => ({ _id: n._id, body: n.body, attempts: n.attempts }));
+  },
+});
+
+export const retryNotification = mutation({
+  args: { token: v.string(), notificationId: v.id("notifications") },
+  handler: async (ctx, args) => {
+    await requireOwner(ctx, args.token);
+    await ctx.db.patch(args.notificationId, { status: "queued", attempts: 0, nextAttemptAt: Date.now() });
+  },
+});
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+async function sha256Hex(input: string): Promise<string> {
+  const enc = new TextEncoder().encode(input);
+  const buf = new ArrayBuffer(enc.byteLength);
+  new Uint8Array(buf).set(enc);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+  let hex = "";
+  for (const b of digest) hex += b.toString(16).padStart(2, "0");
+  return hex;
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}

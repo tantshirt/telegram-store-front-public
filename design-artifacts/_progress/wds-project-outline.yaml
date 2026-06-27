@@ -1,0 +1,54 @@
+# WDS Project Outline
+# Source of truth for project configuration — generated in Phase 0.
+# Do not edit by hand unless you know what you are changing.
+
+project_name: "Telegram Store Front"
+created: "2026-06-26"
+method: "Whiteport Design Studio (WDS)"
+
+project_type: greenfield          # greenfield | brownfield
+product_complexity: complex       # simple | standard | complex (Telegram Mini App = mobile-first web application)
+product_type: web-application     # landing | website | web-application | mobile-app
+
+tech_stack: react                 # React / Next.js (Telegram Mini App)
+component_library: custom         # -> Phase 5 (Design System) recommended
+skip_design_system: false
+
+root_folder: design-artifacts
+brief_level: complete             # greenfield always uses complete brief
+strategic_analysis: full          # full -> Phase 2 (Trigger Map) enabled
+
+alignment_required: false         # ready to start, no stakeholder pitch
+
+# Existing materials carried in from prior BMad planning work
+existing_materials:
+  has_materials: true
+  items:
+    - path: "Telegram Mini App Storefront Lifecycle.md"
+      type: source-brief
+      note: "102KB foundational input — lifecycle source of truth"
+    - path: "_bmad-output/planning-artifacts/prds/prd-Telegram Store Front-2026-06-26/prd.md"
+      type: prd
+      note: "Final PRD (glossary-first, FR/NFR) + addendum, reconciliations, adversarial reviews"
+    - path: "_bmad-output/specs/spec-telegram-storefront/"
+      type: spec-set
+      note: "SPEC, stack, data-model, payment-rails, delivery-and-tracking, architecture-diagrams"
+
+project_context:
+  stakes: personal-hobby          # open-source, self-hostable MIT skeleton
+
+working_relationship:
+  involvement: autonomous         # I produce, user reviews output
+  presentation: recommend-with-rationale
+  role: product-owner
+
+# Phase enablement derived from config
+phases:
+  phase_1_project_brief: enabled
+  phase_2_trigger_mapping: enabled        # strategic_analysis = full
+  phase_3_scenarios: enabled
+  phase_4_ux_design: enabled
+  phase_5_design_system: recommended      # custom component library
+  phase_6_design_system_consistency: enabled
+  phase_7_go_live: enabled
+  phase_8_product_evolution: not-applicable
